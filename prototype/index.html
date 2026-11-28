@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Газон — прототип среза</title>
+<title>Mow the Lawn — prototype</title>
 <style>
   html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#fdefb1;
     font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -13,11 +13,23 @@
   .chip { position:fixed; z-index:10; background:#fef4b9; color:#101407;
     border:2px solid #101407; border-radius:10px; padding:7px 13px; font-size:14px; font-weight:700;
     letter-spacing:.02em; user-select:none; }
-  #progress { top:14px; left:14px; }
-  #reset { top:14px; right:14px; cursor:pointer; font:inherit; font-weight:700; }
-  #reset:active { transform:scale(.96); }
-  #hint { bottom:12px; left:50%; transform:translateX(-50%); font-weight:600; font-size:12.5px;
-    color:#101407; background:#fef4b9; white-space:nowrap; }
+  #menuBtn:active { transform:scale(.97); }
+  #hud-left { position:fixed; top:14px; left:14px; z-index:10; display:flex; gap:8px; align-items:flex-start; }
+  #hud-left .chip { position:static; }
+  #engine { cursor:pointer; font:inherit; font-weight:700;
+    display:flex; align-items:center; gap:8px; padding:7px 13px 7px 11px; }
+  #mute { cursor:pointer; width:40px; height:38px; padding:0; display:grid; place-items:center; }
+  #mute svg { width:20px; height:20px; display:block; }
+  #mute .slash { display:none; }
+  #mute.muted .slash { display:block; }
+  #mute.muted { opacity:.8; }
+  #menuBtn { top:14px; right:14px; width:44px; height:40px; padding:0; display:grid; place-items:center; }
+  #menuBtn svg { width:22px; height:18px; display:block; }
+  #engine:active { transform:scale(.97); }
+  #engine .dot { width:10px; height:10px; border-radius:50%; background:#2f8f3f;
+    box-shadow:0 0 0 2px #101407 inset; flex:none; }
+  #engine.off .dot { background:#fef4b9; }
+  #engine.off { opacity:.85; }
   #touch { position:fixed; inset:auto 0 0 0; z-index:11; display:none; justify-content:space-between;
     padding:0 18px 22px; pointer-events:none; }
   #touch button { pointer-events:auto; width:74px; height:74px; border-radius:50%;
@@ -25,7 +37,57 @@
     touch-action:none; }
   #touch button:active { background:#fcb715; }
   #touch .tgroup { display:flex; gap:14px; }
-  @media (pointer:coarse) { #touch { display:flex; } #hint { display:none; } }
+  @media (pointer:coarse) { #touch { display:flex; } }
+
+  /* yard / machine menu */
+  #menu { position:fixed; inset:0; z-index:20; display:flex; align-items:center; justify-content:center;
+    background:rgba(16,20,7,.26); }
+  #menu.hidden { display:none; }
+  #menu .card { width:min(560px, 94vw); max-height:94vh; overflow:auto; background:#fef4b9; color:#101407;
+    border:2px solid #101407; border-radius:18px; padding:16px 16px 14px;
+    box-shadow:0 10px 0 rgba(16,20,7,.16); }
+  #menu .title { font-size:19px; font-weight:800; letter-spacing:.01em; }
+  #menu .hint { font-size:12px; font-weight:600; opacity:.72; margin-top:6px; line-height:1.35; min-height:16px; }
+  #menu .yards { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-top:12px; }
+  @media (max-width:520px) { #menu .yards { grid-template-columns:repeat(2, 1fr); } }
+  #menu .yard { position:relative; padding:0; border:2px solid #101407; border-radius:12px; overflow:hidden;
+    background:#fdefb1; cursor:pointer; display:flex; flex-direction:column; }
+  #menu .yard .thumb { display:block; aspect-ratio:16/10; background:#fdefb1; overflow:hidden; }
+  #menu .yard .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+  #menu .yard .yname { font-size:11.5px; font-weight:800; padding:5px 4px; text-align:center; letter-spacing:.01em; }
+  #menu .yard.active { box-shadow:0 0 0 3px #fcb715 inset; }
+  #menu .yard.active .yname { background:#fcb715; }
+  #menu .yard.sel { border-color:#101407; box-shadow:0 0 0 3px #2f8f3f, 0 0 0 5px #101407; }
+  #menu .yard .here { position:absolute; top:5px; left:5px; background:#fcb715; border:2px solid #101407;
+    border-radius:7px; font-size:9.5px; font-weight:800; padding:1px 5px; letter-spacing:.04em; text-transform:uppercase; }
+  #menu .cur { display:flex; align-items:center; gap:8px; margin-top:10px; flex-wrap:wrap; }
+  #menu .cur .curname { font-size:13.5px; font-weight:800; }
+  #menu .cur .pct { font-size:13.5px; font-weight:800; background:#101407; color:#fef4b9;
+    border-radius:8px; padding:3px 8px; }
+  #menu button { font:inherit; font-weight:700; font-size:13.5px; padding:9px 12px; border-radius:11px;
+    border:2px solid #101407; background:#fef4b9; color:#101407; cursor:pointer; }
+  #menu button:active { transform:scale(.99); }
+  #menu button.primary { background:#fcb715; }
+  #menu button.wide { display:block; width:100%; text-align:center; margin-top:8px; }
+  #menu button[disabled] { opacity:.45; cursor:not-allowed; }
+  #menu .cur button { padding:7px 11px; font-size:12.5px; }
+  #menu .sep { height:1px; background:#101407; opacity:.18; margin:12px 0; }
+  #menu .controls { display:flex; flex-wrap:wrap; gap:6px 12px; margin-top:12px; font-size:11.5px;
+    font-weight:600; opacity:.75; }
+  #menu .controls b { display:inline-block; min-width:14px; padding:1px 5px; border:2px solid #101407;
+    border-radius:6px; font-size:11px; text-align:center; opacity:1; }
+  #menu .tools { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+  #menu .tools .tool { display:flex; flex-direction:column; align-items:center; gap:3px; padding:8px 4px 6px;
+    position:relative; text-align:center; }
+  #menu .tools .tool svg { width:44px; height:30px; display:block; }
+  #menu .tools .tool span { font-size:11.5px; font-weight:800; }
+  #menu .tools .tool em { font-style:normal; font-size:9.5px; font-weight:800; opacity:.6;
+    text-transform:uppercase; letter-spacing:.05em; }
+  #menu .tools .tool.active { background:#fcb715; box-shadow:0 0 0 3px #101407 inset; }
+  #menu .hidden { display:none !important; }
+
+  /* flash on teleport */
+  #fade { position:fixed; inset:0; z-index:30; background:#fdefb1; opacity:0; pointer-events:none; }
 </style>
 <script type="importmap">
 { "imports": { "three": "../vendor/three/three.module.js" } }
@@ -33,12 +95,61 @@
 </head>
 <body>
 <div id="grain"></div>
-<div id="progress" class="chip">Скошено 0%</div>
-<button id="reset" class="chip">Заново</button>
-<div id="hint" class="chip">↑ — вперёд &nbsp;·&nbsp; ← → — поворот &nbsp;·&nbsp; ↓ — назад</div>
+<div id="fade"></div>
+<div id="hud-left">
+<button id="engine" class="chip" aria-pressed="true"><span class="dot"></span><span class="label">Engine: on</span></button>
+<button id="mute" class="chip" aria-pressed="false" title="Sound">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="#101407" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 8.5a5 5 0 0 1 0 7"/><path d="M19.5 6a8.5 8.5 0 0 1 0 12" opacity=".55"/>
+    <path class="slash" d="M3 3l18 18" stroke-width="2.4"/></g></svg>
+</button>
+</div>
+<button id="menuBtn" class="chip" aria-haspopup="dialog" aria-label="Menu">
+  <svg viewBox="0 0 24 20" aria-hidden="true"><g stroke="#101407" stroke-width="2.6" stroke-linecap="round">
+    <path d="M3 4h18"/><path d="M3 10h18"/><path d="M3 16h18"/></g></svg>
+</button>
 <div id="touch">
-  <div class="tgroup"><button id="t-left" type="button" aria-label="Поворот влево">◀</button><button id="t-right" type="button" aria-label="Поворот вправо">▶</button></div>
-  <div class="tgroup"><button id="t-down" type="button" aria-label="Назад">▼</button><button id="t-up" type="button" aria-label="Вперёд">▲</button></div>
+  <div class="tgroup"><button id="t-left" type="button" aria-label="Turn left">◀</button><button id="t-right" type="button" aria-label="Turn right">▶</button></div>
+  <div class="tgroup"><button id="t-down" type="button" aria-label="Back">▼</button><button id="t-up" type="button" aria-label="Forward">▲</button></div>
+</div>
+<div id="menu" class="hidden" role="dialog" aria-modal="true">
+  <div class="card">
+    <div class="title">Choose a yard</div>
+    <div class="hint" id="menuHint"></div>
+    <div class="yards" id="menuPlots"></div>
+    <div class="cur">
+      <span class="curname" id="menuPlot">Big house</span>
+      <span class="pct" id="menuPct">Mowed 0%</span>
+      <button type="button" data-act="reset">Restart</button>
+    </div>
+    <button type="button" id="menuGo" class="primary wide hidden" data-act="go">Go</button>
+    <div class="controls">
+      <span><b>↑</b> forward</span><span><b>← →</b> turn</span><span><b>↓</b> back</span>
+      <span><b>space</b> engine</span><span><b>M</b> menu</span>
+    </div>
+    <div class="sep"></div>
+    <div class="tools">
+      <button type="button" class="tool active" data-act="mower" aria-pressed="true">
+        <svg viewBox="0 0 44 30" aria-hidden="true"><g fill="none" stroke="#101407" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 21h16v-6H6z"/><circle cx="10" cy="24" r="3"/><circle cx="19" cy="24" r="3"/>
+          <path d="M22 21l7-11h6"/><path d="M14 15v-4h6"/></g></svg>
+        <span>Mower</span>
+      </button>
+      <button type="button" class="tool" data-act="tractor" disabled>
+        <svg viewBox="0 0 44 30" aria-hidden="true"><g fill="none" stroke="#101407" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 20h14l4-7h6v7"/><circle cx="12" cy="23" r="4"/><circle cx="31" cy="22" r="5"/>
+          <path d="M26 13v-4h6v4"/></g></svg>
+        <span>Tractor</span><em>soon</em>
+      </button>
+      <button type="button" class="tool" data-act="trimmer" disabled>
+        <svg viewBox="0 0 44 30" aria-hidden="true"><g fill="none" stroke="#101407" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M30 5L15 20"/><path d="M15 20l-6 5"/><circle cx="10" cy="25" r="3.2"/>
+          <path d="M28 7l4-3"/></g></svg>
+        <span>Trimmer</span><em>soon</em>
+      </button>
+    </div>
+    <button type="button" data-act="back" class="primary wide">Back to mowing</button>
+  </div>
 </div>
 <script type="module" src="./main.js"></script>
 </body>
