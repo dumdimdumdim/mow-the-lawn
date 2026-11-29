@@ -4250,91 +4250,174 @@ function setEngine(on) {
   return motor.on;
 }
 
-// Три коротких CC0-записи (assets/sounds/game): пуск, холостой ход, остановка.
+// Звук: живой мотор (петля motor_idle) + тихий фон (птицы/пригород).
+// Файлы — assets/sounds/game/ + sounds.json (loop_start/loop_end для OGG и M4A свои).
 // Звук не обязателен для игры: любая ошибка — прототип работает молча.
+let bladeTall = false;   // в этом кадре нож идёт по нескошенной траве (для тембра мотора)
+function sampleBladeMask() {
+  if (!motor.on || state.speed === 0 || !mctx) { bladeTall = false; return; }
+  // Нож рисует пятно шириной 0.56 м, поэтому его собственная точка к следующему
+  // кадру уже закрашена; смотрим на 0.34 м впереди — там трава, которую он ещё не срезал.
+  const [bx0, bz0] = bladePos();
+  const bx = bx0 + Math.sin(state.heading) * (BLADE_W / 2 + 0.06);
+  const bz = bz0 + Math.cos(state.heading) * (BLADE_W / 2 + 0.06);
+  const [px, py] = worldToMask(bx, bz);
+  const ix = px | 0, iy = py | 0;
+  if (ix < 1 || iy < 1 || ix >= mask.W - 1 || iy >= mask.H - 1) { bladeTall = false; return; }
+  const d = mctx.getImageData(ix, iy, 1, 1).data;
+  bladeTall = d[0] < 128;          // < 0.5 — трава ещё не срезана
+}
+
 const SFX = (() => {
-  const FILES = { start: 'petrol_start.mp3', idle: 'petrol_idle.mp3', stop: 'petrol_stop.mp3' };
-  // сначала рядом со страницей (так работает и на gh-pages), потом общая папка проекта
-  const DIRS = ['assets/sounds/', '../assets/sounds/game/'];
-  const buf = {};
-  const status = { ready: false, error: null, idle: false, starts: 0, muted: false };
-  let ctx = null, out = null, idle = null, loading = null, idleTimer = 0;
+  const DIR = 'assets/sounds/game/';
+  const OLD = { start: 'assets/sounds/petrol_start.mp3', stop: 'assets/sounds/petrol_stop.mp3' };
+  const buf = { start: null, stop: null };
+  const loops = {};                // motor_idle/birds/suburb → { buf, loopStart, loopEnd }
+  const status = { ready: false, error: null, format: null, idle: false, starts: 0, muted: false,
+                   motor: { rate: 1, gain: 0 }, nature: false, ctx: '' };
+  let ctx = null, master = null, motorBus = null, natureBus = null, natureFade = null;
+  let motorSrc = null, motorGain = null;
+  let birdSrc = null, suburbSrc = null;
+  let loading = null, startTimer = 0, natureOn = false;
+  let volMotor = 1, volNature = 0.7;
+  const VOL_IDLE = 0.80, VOL_DRIVE = 1.00;
+  readVols();
+
+  // Safari на старых iOS не умеет Vorbis — тогда AAC
+  function pickFormat() {
+    try {
+      const a = new Audio();
+      return a.canPlayType('audio/ogg; codecs="vorbis"') ? 'ogg' : 'm4a';
+    } catch (e) { return 'm4a'; }
+  }
+
+  function readVols() {
+    try {
+      const m = parseFloat(localStorage.getItem('lawn.vol.motor'));
+      const n = parseFloat(localStorage.getItem('lawn.vol.nature'));
+      if (isFinite(m)) volMotor = Math.min(1, Math.max(0, m));
+      if (isFinite(n)) volNature = Math.min(1, Math.max(0, n));
+    } catch (e) { /* приватный режим — дефолты */ }
+  }
 
   function ensure() {
     if (ctx) return ctx;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) { status.error = 'no AudioContext'; return null; }
     ctx = new AC();
-    out = ctx.createGain();
-    out.gain.value = 0.55;
-    out.connect(ctx.destination);
+    master = ctx.createGain();
+    master.gain.value = 0.55;
+    master.connect(ctx.destination);
+    motorBus = ctx.createGain();
+    motorBus.gain.value = volMotor;
+    motorBus.connect(master);
+    natureBus = ctx.createGain();
+    natureBus.gain.value = volNature;
+    natureBus.connect(master);
+    natureFade = ctx.createGain();
+    natureFade.gain.value = 0;
+    natureFade.connect(natureBus);
+    status.ctx = ctx.state;
+    const fmt = pickFormat();
+    status.format = fmt;
     loading = (async () => {
-      for (const [k, f] of Object.entries(FILES)) {
-        for (const dir of DIRS) {
-          try {
-            const r = await fetch(dir + f);
-            if (!r.ok) continue;
-            buf[k] = await ctx.decodeAudioData(await r.arrayBuffer());
-            break;
-          } catch (e) { /* пробуем следующий путь */ }
-        }
-        if (!buf[k]) throw new Error('нет файла ' + f);
+      const man = await (await fetch(DIR + 'sounds.json')).json();
+      for (const name of ['motor_idle', 'birds', 'suburb']) {
+        const entry = man[name] && man[name][fmt];
+        if (!entry) continue;
+        const r = await fetch(DIR + name + '.' + fmt);
+        if (!r.ok) throw new Error('нет ' + name + '.' + fmt);
+        loops[name] = { buf: await ctx.decodeAudioData(await r.arrayBuffer()),
+                        loopStart: entry.loop_start, loopEnd: entry.loop_end };
       }
-      status.ready = true;
+      for (const [k, f] of Object.entries(OLD)) {
+        try {
+          const r = await fetch(f);
+          if (r.ok) buf[k] = await ctx.decodeAudioData(await r.arrayBuffer());
+        } catch (e) { /* без пуска/остановки игра всё равно работает */ }
+      }
+      status.ready = !!loops.motor_idle;
+      if (!status.ready) throw new Error('нет motor_idle');
     })().catch(e => { status.error = String((e && e.message) || e); });
     return ctx;
   }
 
-  function play(k, gain, loop, fadeIn) {
+  function loopNode(name, gain, bus) {
+    const L = loops[name];
+    if (!L) return null;
     const src = ctx.createBufferSource();
-    src.buffer = buf[k];
-    src.loop = !!loop;
+    src.buffer = L.buf;
+    src.loop = true;
+    src.loopStart = L.loopStart;
+    src.loopEnd = L.loopEnd;
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, ctx.currentTime);
-    g.gain.linearRampToValueAtTime(gain, ctx.currentTime + (fadeIn || 0.02));
-    src.connect(g); g.connect(out);
-    src.start();
+    g.gain.value = gain;
+    src.connect(g); g.connect(bus);
+    src.start(0, L.loopStart);
     return { src, g };
   }
-  function startIdle() {
-    if (idle || !buf.idle || !motor.on) return;
-    idle = play('idle', 0.34, true, 0.3);
+
+  function startMotorLoop() {
+    if (motorSrc || !loops.motor_idle || !motor.on) return;
+    const node = loopNode('motor_idle', 0, motorBus);
+    if (!node) return;
+    const t = ctx.currentTime;
+    node.g.gain.setValueAtTime(0.0001, t);
+    node.g.gain.setTargetAtTime(VOL_IDLE, t, 0.5);
+    motorSrc = node.src; motorGain = node.g;
     status.idle = true;
   }
-  function stopIdle(fade) {
-    if (!idle) return;
-    const { src, g } = idle;
-    idle = null;
+  function stopMotorLoop(fade) {
+    if (!motorSrc) return;
+    const src = motorSrc, g = motorGain;
+    motorSrc = null; motorGain = null;
     status.idle = false;
     const t = ctx.currentTime;
     g.gain.cancelScheduledValues(t);
-    g.gain.setValueAtTime(g.gain.value, t);
-    g.gain.linearRampToValueAtTime(0.0001, t + fade);
-    setTimeout(() => { try { src.stop(); } catch (e) { /* уже остановлен */ } }, (fade + 0.1) * 1000);
+    g.gain.setTargetAtTime(0.0001, t, Math.max(0.05, fade) / 3);
+    setTimeout(() => { try { src.stop(); } catch (e) { /* уже остановлен */ } }, (fade + 0.2) * 1000);
+  }
+
+  // фон: птицы 0.55 + пригород 0.35, нарастание 4 с, играет всегда
+  function startNature() {
+    if (natureOn || !ctx || !loops.birds) return;
+    natureOn = true;
+    birdSrc = loopNode('birds', 0.55, natureFade);
+    suburbSrc = loopNode('suburb', 0.35, natureFade);
+    natureFade.gain.setValueAtTime(0.0001, ctx.currentTime);
+    natureFade.gain.linearRampToValueAtTime(1, ctx.currentTime + 4);
+    status.nature = true;
+  }
+
+  function playOne(k, gain) {
+    if (!buf[k]) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buf[k];
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g); g.connect(motorBus);
+    src.start();
   }
   async function unlocked() {
     if (!ensure()) return false;
-    // resume() без жеста может не разрешиться никогда — ждать его нельзя:
-    // расписание звуков всё равно стартует, как только контекст оживёт
-    if (ctx.state === 'suspended') ctx.resume().catch(() => { /* нет жеста */ });
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     if (loading) await loading;
+    status.ctx = ctx.state;
     return status.ready;
   }
 
-  // само воспроизведение отдельно от загрузки: если буферы готовы — старт
-  // звучит в тот же тик, без await (иначе дергуч запаздывал на сотни мс)
   function playStart() {
-    if (!buf.start) return;
-    clearTimeout(idleTimer);
-    stopIdle(0.08);
-    play('start', 0.6, false, 0.02);
+    if (!ctx) return;
+    clearTimeout(startTimer);
+    stopMotorLoop(0.08);
+    playOne('start', 0.6);
     status.starts++;
-    idleTimer = setTimeout(startIdle, Math.max(200, (buf.start.duration - 0.45) * 1000));
+    startTimer = setTimeout(() => { startMotorLoop(); }, Math.max(200, ((buf.start ? buf.start.duration : 1.2) - 0.45) * 1000));
   }
   function playStop() {
-    clearTimeout(idleTimer);
-    stopIdle(0.16);
-    if (buf.stop) play('stop', 0.5, false, 0.02);
+    clearTimeout(startTimer);
+    stopMotorLoop(0.16);
+    playOne('stop', 0.5);
   }
   let muted = false;
   const isLive = () => !!ctx && status.ready && ctx.state === 'running';
@@ -4345,26 +4428,51 @@ const SFX = (() => {
     setMuted(m) {
       muted = !!m;
       status.muted = muted;
-      if (out) out.gain.value = muted ? 0.0001 : 0.55;
+      if (master) master.gain.value = muted ? 0.0001 : 0.55;
     },
-    // прогрев на первом жесте (клик/клавиша) — загрузка идёт заранее
+    setMotorVol(v) {
+      volMotor = Math.min(1, Math.max(0, v));
+      if (motorBus) motorBus.gain.setTargetAtTime(volMotor, ctx.currentTime, 0.05);
+      try { localStorage.setItem('lawn.vol.motor', String(volMotor)); } catch (e) { /* приватный режим */ }
+    },
+    setNatureVol(v) {
+      volNature = Math.min(1, Math.max(0, v));
+      if (natureBus) natureBus.gain.setTargetAtTime(volNature, ctx.currentTime, 0.05);
+      try { localStorage.setItem('lawn.vol.nature', String(volNature)); } catch (e) { /* приватный режим */ }
+    },
+    get vols() { return { motor: volMotor, nature: volNature }; },
+    suspend() { if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); status.ctx = ctx ? ctx.state : ''; },
+    resume() { if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {}); status.ctx = ctx ? ctx.state : ''; },
+    // прогрев на первом жесте: контекст, декодирование, фон
     prime() {
       if (!ensure()) return;
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      unlocked().then(ok => { if (ok) { startNature(); if (motor.on) startMotorLoop(); } });
     },
-    // пуск: дергуч, затем подхват холостого в конце записи
     start() {
-      if (isLive()) { playStart(); return; }          // мгновенно
-      unlocked().then(ok => { if (ok && motor.on) playStart(); });
+      if (isLive()) { playStart(); startNature(); return; }
+      unlocked().then(ok => { if (ok && motor.on) { playStart(); startNature(); } });
     },
     stop() {
       if (isLive()) { playStop(); return; }
       unlocked().then(ok => { if (ok) playStop(); });
     },
-    // первый жест: двигатель уже работает — просто подхватываем холостой
     resumeIdle() {
-      if (isLive()) { startIdle(); return; }
-      unlocked().then(ok => { if (ok) startIdle(); });
+      if (isLive()) { startMotorLoop(); startNature(); return; }
+      unlocked().then(ok => { if (ok) { startMotorLoop(); startNature(); } });
+    },
+    // каждый кадр: живой тон мотора и состояние контекста для тестов
+    update() {
+      if (!ctx) return;
+      status.ctx = ctx.state;
+      if (!motorSrc) return;
+      const drive = motor.on && Math.abs(state.speed) > 0.02;
+      const rate = !drive ? 1.0 : (bladeTall ? 0.98 : 1.01);
+      const gain = !drive ? VOL_IDLE : VOL_DRIVE;
+      const t = ctx.currentTime;
+      motorSrc.playbackRate.setTargetAtTime(rate, t, 0.5);
+      motorGain.gain.setTargetAtTime(gain, t, 0.5);
+      status.motor = { rate: +motorSrc.playbackRate.value.toFixed(4), gain: +gain.toFixed(2), tall: bladeTall };
     },
   };
 })();
@@ -4388,6 +4496,31 @@ if (muteEl) {
   });
   updateMuteUI();
 }
+
+// ползунки громкости в меню: Motor (motorBus) и Nature (natureBus), значения в localStorage
+const volMotorEl = document.getElementById('volMotor');
+const volNatureEl = document.getElementById('volNature');
+function syncVolUI() {
+  const v = SFX.vols;
+  if (volMotorEl) { volMotorEl.value = String(Math.round(v.motor * 100)); }
+  if (volNatureEl) { volNatureEl.value = String(Math.round(v.nature * 100)); }
+  const ml = document.getElementById('volMotorVal'), nl = document.getElementById('volNatureVal');
+  if (ml) ml.textContent = Math.round(v.motor * 100) + '%';
+  if (nl) nl.textContent = Math.round(v.nature * 100) + '%';
+}
+if (volMotorEl) {
+  volMotorEl.addEventListener('input', () => { SFX.setMotorVol(volMotorEl.value / 100); syncVolUI(); });
+}
+if (volNatureEl) {
+  volNatureEl.addEventListener('input', () => { SFX.setNatureVol(volNatureEl.value / 100); syncVolUI(); });
+}
+syncVolUI();
+
+// вкладка скрыта — звук на паузу, вернулись — обратно
+document.addEventListener('visibilitychange', () => {
+  if (!SFX.status.format) return;      // контекст ещё не создан
+  if (document.hidden) SFX.suspend(); else SFX.resume();
+});
 // любая кнопка HUD отдаёт фокус: пробел должен заводить двигатель, а не жать кнопку
 document.addEventListener('click', e => {
   const b = e.target && e.target.closest && e.target.closest('button');
@@ -4420,8 +4553,10 @@ function tick(now) {
   requestAnimationFrame(tick);
   let dt = Math.min((now - last) / 1000, 0.1);
   last = now;
+  sampleBladeMask();               // ДО штампа: режем ли высокую траву (для тембра мотора)
   acc += dt;
   while (acc >= FIXED) { physicsStep(FIXED); acc -= FIXED; }
+  SFX.update();
   syncVisuals(dt);
   renderFrame();
   if (++frame % 20 === 0) updateProgress(false);
