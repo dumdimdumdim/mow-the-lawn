@@ -30,8 +30,8 @@ const BLADE_W = 0.56;                    // ширина ножа, м
 // вынос ножа: передняя кромка отпечатка (BLADE_OFF + BLADE_W/2) должна оставаться
 // под декой (её передний край на +0.37), иначе срез выступает кругом впереди машинки
 const BLADE_OFF = 0.07;
-const MAX_SPEED = 2.3, REV_SPEED = -0.9;
-const TURN_RATE = 1.55;                  // рад/с на полном ходу
+let MAX_SPEED = 1.3, REV_SPEED = -0.6;   // спокойный шаг с косилкой (~4.7 км/ч)
+const TURN_RATE = 1.3;                   // рад/с на полном ходу
 const GUIDE_SPACING = BLADE_W - 0.04;    // соседние проходы перекрываются на 4 см или больше
 const GUIDE_ANGLE = Math.PI / 18;        // подхват в пределах 10° от прямого курса
 const GUIDE_RELEASE = 0.18;              // короткая пауза после ручного поворота
@@ -899,22 +899,32 @@ function capsule(r, len, mat = matPants) {
 }
 
 const pelvis = ball(0.15, 1.15, 0.75, 0.95); pelvis.position.set(0, 0.92, 0);
-const torso = capsule(0.155, 0.30, matShirt); torso.position.set(0, 1.18, 0.02); torso.rotation.x = 0.12;
+// верх тела — отдельная группа с опорой на высоте таза: таз качается, верх
+// гасит его крен/поворот, голова стабилизируется отдельно (F8)
+const upper = new THREE.Group();
+upper.position.set(0, 0.92, 0);
+charGroup.add(upper);
+const torso = capsule(0.155, 0.30, matShirt); torso.position.set(0, 0.26, 0.02); torso.rotation.x = 0.12;
 const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.09, 12), matSkin);
-neck.position.set(0, 1.42, 0.05);
-const head = ball(0.115, 0.95, 1.05, 1.0, matSkin); head.position.set(0, 1.56, 0.07);
+neck.position.set(0, 0.50, 0.05);
+const headGroup = new THREE.Group();
+headGroup.position.set(0, 0.48, 0);          // основание шеи: 1.40 − 0.92
+upper.add(headGroup);
+const head = ball(0.115, 0.95, 1.05, 1.0, matSkin); head.position.set(0, 0.16, 0.07);
 // шапка тёмных волос: сфера чуть больше головы, сдвинута вверх-назад, лицо остаётся skin
-const hair = ball(0.121, 1.0, 0.85, 1.0, matInk); hair.position.set(0, 1.60, 0.045);
-charGroup.add(pelvis, torso, outlined(neck), head, hair);
+const hair = ball(0.121, 1.0, 0.85, 1.0, matInk); hair.position.set(0, 0.20, 0.045);
+headGroup.add(head, hair);
+upper.add(torso, outlined(neck));
 
 // плечевые шары утоплены в торс (радиус торса 0.155): центр на ±0.14,
 // наружу выступает лишь шапка плеча. БЕЗ обводки: контурный шар читался
 // как отдельный шарик на палке; теперь плечо сливается с силуэтом торса
 const shoulderL = new THREE.Mesh(new THREE.SphereGeometry(0.075, 20, 16), matShirt);
-shoulderL.position.set(-0.14, 1.35, 0.03);
+shoulderL.position.set(-0.14, 0.43, 0.03);
 const shoulderR = new THREE.Mesh(new THREE.SphereGeometry(0.075, 20, 16), matShirt);
-shoulderR.position.set(0.14, 1.35, 0.03);
-charGroup.add(shoulderL, shoulderR);
+shoulderR.position.set(0.14, 0.43, 0.03);
+upper.add(shoulderL, shoulderR);
+charGroup.add(pelvis);
 
 // ноги: бедро (группа у таза) → колено → голень → стопа
 function buildLeg(side) {
@@ -951,9 +961,12 @@ function placeLimb(mesh, a, b, nominal) {
 }
 const ARM_U = 0.34, ARM_F = 0.32;      // фиксированные звенья: плечо→локоть, локоть→кисть
 const _ap = new THREE.Vector3(), _ae = new THREE.Vector3();
-function buildArm(side, upper, fore, elbow, hand, shoulder, grip) {
+const _tmpW = new THREE.Vector3();
+function buildArm(side, upperArm, foreArm, elbow, hand, shoulder, grip) {
   // в локальных координатах манекена; grip задан в координатах косилки
-  _a.copy(shoulder.position);
+  // плечо теперь внутри upper — берём его реальную мировую позицию
+  shoulder.getWorldPosition(_a);
+  charGroup.worldToLocal(_a);
   // грип из координат косилки в координаты манекена с учётом поворота фигуры
   const gy = charGroup.rotation.y, cg = Math.cos(gy), sg = Math.sin(gy);
   const gx = grip.x - charGroup.position.x, gz = grip.z - charGroup.position.z;
@@ -970,8 +983,8 @@ function buildArm(side, upper, fore, elbow, hand, shoulder, grip) {
   _ae.copy(_a).addScaledVector(_d, a).addScaledVector(_ap, h);
   elbow.position.copy(_ae);
   hand.position.copy(_b);              // кисть точно на грипе
-  placeLimb(upper, _a, _ae, ARM_U);    // scale = 1: звено номинальной длины
-  placeLimb(fore, _ae, _b, ARM_F);
+  placeLimb(upperArm, _a, _ae, ARM_U); // scale = 1: звено номинальной длины
+  placeLimb(foreArm, _ae, _b, ARM_F);
 }
 // досягаемость: если грип дальше ARM_U+ARM_F, сдвигаем фигуру к грипу
 // (мировой сдвиг → локальные координаты косилки) и перерешаем IK ног —
@@ -981,7 +994,7 @@ function ensureArmReach() {
   const reach = ARM_U + ARM_F;
   let over = 0;
   for (const [sh, gr] of [[shoulderL, gripL], [shoulderR, gripR]]) {
-    _rs.copy(sh.position); charGroup.localToWorld(_rs);
+    sh.getWorldPosition(_rs);
     _rg.copy(gr); mowerRoot.localToWorld(_rg);
     const D = _rs.distanceTo(_rg);
     if (D - reach > over) { over = D - reach; _rd.subVectors(_rg, _rs).normalize(); }
@@ -1047,7 +1060,7 @@ function hipWorldXZ(side) {
 // походка: опорная стопа фиксирована в мире (y=0, XZ не скользит), маховая
 // идёт по дуге; фаза набегает от пути фигуры, полуцикл = один шаг длиной L
 const gait = {
-  phase: 0, steps: 0, L: 0.5, charSpeed: 0, yawRate: 0,
+  phase: 0, steps: 0, L: 0.5, charSpeed: 0, yawRate: 0, dv: 0, side: 0,
   settle: 1, settled: true, lastDist: 0, inited: false,
   idleTime: 0, relaxing: false, relaxT: 0,
   dir: new THREE.Vector3(Math.sin(START.heading), 0, Math.cos(START.heading)),
@@ -1364,8 +1377,53 @@ function applyTwist(dt) {
   gait.twist += (want - gait.twist) * Math.min(1, dt * 10);
 }
 
+// ---------- вторичное движение верха (F8) ----------
+// Всё — целевые значения со сглаживанием τ = 0.15 с (наклон от нагрузки — τ = 0.35 с).
+// side: знак «опорной» ноги при sin(ph) > 0 — таз уходит вбок К ОПОРНОЙ ноге.
+let SECONDARY_ON = true;         // выключается только для сравнительных скриншотов
+const sec = { px: 0, py: 0, pz: 0, ux: 0, uy: 0, uz: 0, lean: 0, hy: 0, hz: 0, hyPos: 0 };
+function stanceSide() {
+  if (!gait.side) {
+    if (gait.feet[0].mode === 'stance') gait.side = 1;        // опорная левая
+    else if (gait.feet[1].mode === 'stance') gait.side = -1;  // опорная правая
+  }
+  return gait.side || 1;
+}
+function applySecondary(dt) {
+  const kRaw = THREE.MathUtils.clamp(gait.charSpeed / MAX_SPEED, 0, 1);
+  const idle = smooth01(THREE.MathUtils.clamp((gait.idleTime - IDLE_DELAY) / 0.30, 0, 1));
+  const k = kRaw * (1 - idle);
+  const sway = k * (1 - Math.min(1, Math.abs(gait.twist) / 1.45));   // на развороте не качаем
+  const ph = gait.phase, s = Math.sin(ph), c = Math.cos(ph);
+  const side = stanceSide();
+  const a = 1 - Math.exp(-dt / 0.15);
+  const b = 1 - Math.exp(-dt / 0.35);
+  const yaw = THREE.MathUtils.clamp(gait.yawRate, -1.5, 1.5) / 1.5;
+  const leanT = (gait.dv > 0.2 ? 0.06 : 0)
+    + (bladeTall ? 0.03 : 0)
+    + (state.speed < -0.05 ? -0.04 : 0);
+  const set = (o, key, target, alpha) => { o[key] += (target - o[key]) * (SECONDARY_ON ? alpha : 1); };
+  set(sec, 'px', 0.018 * sway * side * s, a);     // таз вбок, к опорной ноге
+  set(sec, 'pz', 0.05 * sway * side * s, a);      // таз крен
+  set(sec, 'py', 0.07 * sway * c, a);             // таз поворот за шагающей ногой
+  set(sec, 'ux', 0.012 * sway * side * s, a);     // верх вслед за тазом
+  set(sec, 'uy', -0.08 * sway * c, a);            // противоповорот плеч
+  set(sec, 'uz', -0.035 * sway * side * s + 0.05 * yaw * k, a);
+  set(sec, 'lean', leanT, b);
+  set(sec, 'hy', -0.8 * sec.uy, a);               // голова смотрит ровно вперёд
+  set(sec, 'hz', -0.8 * sec.uz, a);
+  set(sec, 'hyPos', -0.4 * (CLIP.gen ? CLIP.bob : 0), a);
+  if (!SECONDARY_ON) { sec.px = sec.pz = sec.py = sec.ux = sec.uy = sec.uz = sec.lean = sec.hy = sec.hz = sec.hyPos = 0; }
+  pelvis.position.set(sec.px, 0.92, 0);
+  pelvis.rotation.set(0, sec.py, sec.pz);
+  upper.position.set(sec.ux, 0.92, 0);
+  upper.rotation.set(sec.lean, sec.uy, sec.uz);
+  headGroup.position.set(0, 0.48 + sec.hyPos, 0);
+  headGroup.rotation.set(0, sec.hy, sec.hz);
+}
+
 // поза фигуры целиком: таз опускается ровно настолько, чтобы IK доставала до стоп
-function poseFigure() {
+function poseFigure(dt = 0.016) {
   gaitGuard();
   let hipH = HIP_BASE;
   // в шаге хорда ограничена 98.5% досягаемости (сгиб ~20°); стоя — полная,
@@ -1388,6 +1446,7 @@ function poseFigure() {
   // при движении наклон возвращается за ~0.3 с — без рывка
   const idle = smooth01(THREE.MathUtils.clamp((gait.idleTime - IDLE_DELAY) / 0.30, 0, 1));
   torso.rotation.x = (0.12 + Math.min(gait.charSpeed / MAX_SPEED, 1) * 0.04) * (1 - idle);
+  applySecondary(dt);
   mowerRoot.updateMatrixWorld(true);
   solveLegIK(legL, -1, gait.feet[0]);
   solveLegIK(legR, 1, gait.feet[1]);
@@ -1552,8 +1611,10 @@ function physicsStep(dt) {
   // катить косилку можно и с заглушённым двигателем (толкаем), просто без среза
   const canMove = !menu.open;
   const target = canMove ? (keys.up ? MAX_SPEED : (keys.down ? REV_SPEED : 0)) : 0;
-  const acc = target > state.speed ? 2.8 : 4.2;
+  const acc = target > state.speed ? 1.2 : 2.5;   // разгон / торможение, м/с²
+  const v0 = state.speed;
   state.speed += THREE.MathUtils.clamp(target - state.speed, -acc * dt, acc * dt);
+  gait.dv = (state.speed - v0) / Math.max(dt, 1e-6);
   if (!keys.up && !keys.down && Math.abs(state.speed) < 0.02) state.speed = 0;
 
   const steer = menu.open ? 0 : (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
@@ -1674,7 +1735,7 @@ function syncVisuals(dt) {
 
   // фигура: походка stance/swing + 2-bone IK ног (мировые стопы из gait)
   applyTwist(dt);
-  poseFigure();
+  poseFigure(dt);
   ensureArmReach();                    // грип недосягаем → сдвиг фигуры, не растяжение рук
   buildArm(-1, upperArmL, foreArmL, elbowL, handL, shoulderL, gripL);
   buildArm(1, upperArmR, foreArmR, elbowR, handR, shoulderR, gripR);
@@ -3801,16 +3862,18 @@ function updateFigureShadow() {
   mowerRoot.updateMatrixWorld(true);
   fsCount = 0;
   // --- человек: голова/торс/таз/плечи/руки/ноги/стопы ---
-  fsSphere(charToWorld(head.position, _fsA), 0.125);                 // голова+шапка
-  charToWorld(pelvis.position, _fsA); charToWorld(neck.position, _fsB);
+  head.getWorldPosition(_fsA);
+  fsSphere(_fsA, 0.125);                                             // голова+шапка
+  charToWorld(pelvis.position, _fsA); neck.getWorldPosition(_fsB);
   fsCapsule(_fsA, _fsB, 0.16);                                       // торс
   fsSphere(charToWorld(pelvis.position, _fsA), 0.16);                // таз
-  fsSphere(charToWorld(shoulderL.position, _fsA), 0.08);
-  fsSphere(charToWorld(shoulderR.position, _fsA), 0.08);
+  shoulderL.getWorldPosition(_fsA); fsSphere(_fsA, 0.08);
+  shoulderR.getWorldPosition(_fsA); fsSphere(_fsA, 0.08);
   for (const side of [-1, 1]) {
     const sh = side < 0 ? shoulderL : shoulderR;
     const el = side < 0 ? elbowL : elbowR, ha = side < 0 ? handL : handR;
-    charToWorld(sh.position, _fsA); charToWorld(el.position, _fsB); charToWorld(ha.position, _fsC);
+    sh.getWorldPosition(_fsA);
+    charToWorld(el.position, _fsB); charToWorld(ha.position, _fsC);
     fsCapsule(_fsA, _fsB, 0.055);                                    // плечо
     fsCapsule(_fsB, _fsC, 0.05);                                     // предплечье
     fsSphere(_fsC, 0.065);                                           // кисть
@@ -4803,12 +4866,23 @@ window.__MOW = {
       relaxing: gait.relaxing, settled: gait.settled,
       clipOn: !!CLIP.data, clipName: CLIP.gen && CLIP.gen.name,
       clipBlend: +CLIP.blend.toFixed(2), clipBob: +CLIP.bob.toFixed(3),
-      clipRate: CLIP.gen && +CLIP.gen.rate.toFixed(2), clipKL: CLIP.gen && +CLIP.gen.kL.toFixed(2) };
+      clipRate: CLIP.gen && +CLIP.gen.rate.toFixed(2), clipKL: CLIP.gen && +CLIP.gen.kL.toFixed(2),
+      clipT: CLIP.gen ? +CLIP.gen.t.toFixed(4) : 0, clipDur: CLIP.gen ? +CLIP.gen.clip.dur.toFixed(3) : 0 };
   },
   charWorld() {
     const [x, z] = charWorldXZ();
     return { x, z, angle: pose.angle, radius: Math.hypot(pose.localX, pose.localZ),
       dx: x - state.x, dz: z - state.z };
+  },
+  // руки: кисть должна стоять ровно на грипе (F8)
+  handsDebug() {
+    mowerRoot.updateMatrixWorld(true);
+    const w = o => { const v = new THREE.Vector3(); o.getWorldPosition(v); return { x: v.x, y: v.y, z: v.z }; };
+    const hL = w(handL), hR = w(handR);
+    const gL = new THREE.Vector3().copy(gripL); mowerRoot.localToWorld(gL);
+    const gR = new THREE.Vector3().copy(gripR); mowerRoot.localToWorld(gR);
+    return { left: Math.hypot(hL.x - gL.x, hL.y - gL.y, hL.z - gL.z),
+             right: Math.hypot(hR.x - gR.x, hR.y - gR.y, hR.z - gR.z) };
   },
   // диагностика IK: мировые позиции бедра/колена/лодыжки (проверка сгиба вперёд)
   legDebug(side) {
@@ -4843,6 +4917,9 @@ window.__MOW = {
       kneeForwardDot: forwardDot, anteriorDot, anteriorLocal };
   },
   // simulate с покадровым логом стоп/фазы для числовых ассертов
+  setSecondary(on) { SECONDARY_ON = !!on; syncVisuals(0.016); renderFrame(); return SECONDARY_ON; },
+  setMaxSpeed(v) { MAX_SPEED = Math.max(0.2, +v || 1.3); return MAX_SPEED; },
+  get side() { return gait.side; },
   gaitRun(seconds, keysOverride, every = 2) {
     const saved = { ...keys };
     if (keysOverride) Object.assign(keys, keysOverride);
