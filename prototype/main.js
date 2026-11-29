@@ -555,7 +555,9 @@ const groundUniforms = {
   uTallH: { value: TALL_H },
   uLawn: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
   uLawnCount: { value: LAWNS.length },
-  uGrassR: { value: GRASS_R },
+  // углы газона прямые (0.05 — лишь сглаживание пикселя); недосягаемые ножу уголки
+  // остаются нескошенными и не входят в процент (buildProgressRegion скругляет на вылет ножа)
+  uGrassR: { value: 0.05 },
   uLawnDrop: { value: LAWN_DROP },
   uGrassPixelWorld: grassPixelWorld,
   uGroundTowardCamera: { value: groundTowardCamera },
@@ -625,9 +627,11 @@ const groundMat = new THREE.ShaderMaterial({
     varying vec3 vWorld;
 
     float hash21(vec2 p) {
-      p = fract(p * vec2(234.34, 435.345));
-      p += dot(p, p + 34.23);
-      return fract(p.x * p.y);
+      // hash12 (Hoskins): малые множители — без потери точности float на больших координатах
+      // (на стадионе ±60 м прежний хэш вырождался в повторяющийся узор, «тайлы»)
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
     }
     float grassNoise(vec2 p) {
       vec2 cell = floor(p);
@@ -1803,9 +1807,9 @@ function flatMat(hex, shHex) {
       uniform vec3 uSh;
       varying vec3 vWorld;
       float hash21(vec2 p) {
-        p = fract(p * vec2(234.34, 435.345));
-        p += dot(p, p + 34.23);
-        return fract(p.x * p.y);
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
       }
       void main() {
         vec4 sp = uShadowMat * vec4(vWorld, 1.0);
@@ -2842,9 +2846,9 @@ function propMarkings(g, P) {
       uniform float uAlpha;
 
       float hash21(vec2 p) {
-        p = fract(p * vec2(234.34, 435.345));
-        p += dot(p, p + 34.23);
-        return fract(p.x * p.y);
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
       }
       // гладкий шум для изъеденной кромки линии на нескошенном
       float vnoise(vec2 p) {
@@ -4665,7 +4669,7 @@ const SFX = (() => {
     if (natureOn || !ctx || !loops.birds) return;
     natureOn = true;
     birdSrc = loopNode('birds', 0.55, natureFade);
-    suburbSrc = loopNode('suburb', 0.35, natureFade);
+    suburbSrc = loopNode('suburb', 0.25, natureFade);
     natureFade.gain.setValueAtTime(0.0001, ctx.currentTime);
     natureFade.gain.linearRampToValueAtTime(1, ctx.currentTime + 4);
     status.nature = true;
