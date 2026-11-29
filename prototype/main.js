@@ -70,7 +70,7 @@ function fromV2(v) {
   return {
     key: v.key,
     name: v.name,
-    kind: 'suburb',
+    kind: v.kind || 'suburb',
     w: v.w,
     d: v.d,
     start: { ...v.start },
@@ -93,8 +93,16 @@ function fromV2(v) {
     fence: v.fence ? { ...v.fence } : null,
     menu_zones: (v.menu_zones || []).map(zn => ({ ...zn })),
     neighbors: (v.neighbors || []).map(nb => ({ ...nb })),
+    // стадион (D2)
+    pitch: v.pitch ? { ...v.pitch } : null,
+    boards: v.boards ? { ...v.boards } : null,
+    stands: (v.stands || []).map(st => ({ ...st })),
+    goals: (v.goals || []).map(gl => ({ ...gl })),
+    goal_spec: v.goal_spec ? { ...v.goal_spec } : null,
+    corner_flags: v.corner_flags ? { ...v.corner_flags } : null,
+    markings: v.markings ? { ...v.markings } : null,
     // поля старого формата: новые участки их не используют
-    gravel: [], patio: null, apron: null, gate: null, path: null,
+    gravel: [], patio: null, apron: v.apron ? { ...v.apron } : null, gate: null, path: null,
     bbq: null, table: null, bench: null, ghosts: [], ghostTrees: [],
   };
 }
@@ -103,30 +111,7 @@ const PLOTS = [
   fromV2(V2('big')),      // 0 — Big house
   fromV2(V2('medium')),   // 1 — Medium house
   fromV2(V2('small')),    // 2 — Small house
-  {
-    key: '4', name: 'Stadium', kind: 'stadium', w: 40, d: 28,
-    start: { x: 0, z: 6.4, heading: Math.PI / 2 },
-    field: { x: 0, z: 0, w: 30, d: 17 },
-    gate: { x0: -2.2, x1: 2.2 },
-    lawns: [{ x: 0, z: 0, w: 30, d: 17 }],
-    stands: [
-      { x: 0, z: -11.2, w: 34.4, d: 2.2, rows: 4, yaw: 0 },
-      { x: 0, z: 11.2, w: 34.4, d: 2.2, rows: 4, yaw: Math.PI },
-      { x: -17.7, z: 0, w: 19.0, d: 2.2, rows: 4, yaw: Math.PI / 2 },
-      { x: 17.7, z: 0, w: 19.0, d: 2.2, rows: 4, yaw: -Math.PI / 2 },
-    ],
-    goals: [
-      { x: -15.6, z: 0, yaw: Math.PI / 2 },
-      { x: 15.6, z: 0, yaw: -Math.PI / 2 },
-    ],
-    ghosts: [
-      { x: -27, z: -19, w: 8, d: 7, h: 3.0, roofH: 1.9 },
-      { x: 27, z: -17, w: 8, d: 7, h: 3.1, roofH: 1.9 },
-      { x: -26, z: 16, w: 7, d: 6, h: 2.8, roofH: 1.7 },
-      { x: 26, z: 15, w: 7, d: 6, h: 2.8, roofH: 1.7 },
-    ],
-    ghostTrees: [[-23, -9], [23, -7], [-22, 9], [22, 7]],
-  },
+  fromV2(V2('stadium')),   // 3 — стадион настоящего размера (D2)
 ];
 let plotIndex = 0;
 let plot = PLOTS[0];
@@ -144,6 +129,21 @@ function applyPlotMetrics() {
     cx: LAWN_W / 2 - 0.55 - CHAR_R, cz: LAWN_D / 2 - 0.55 - CHAR_R,   // и манекен позади
   } : null;
   OBSTACLES = [];
+  if (plot.kind === 'stadium') {
+    // стадион: езда по траве и бетонной дорожке (apron), дальше трибуны
+    const lawn = plot.lawns[0], aw = plot.apron.width;
+    const hx = lawn.w / 2 + aw, hz = lawn.d / 2 + aw;
+    BOUNDS = { hx, hz, cx: hx - CHAR_R, cz: hz - CHAR_R };
+    addStadiumObstacles();
+    MOW_HX = LAWN_W / 2 - BORDER; MOW_HZ = LAWN_D / 2 - BORDER;
+    CTR_HX = MOW_HX - BLADE_REACH; CTR_HZ = MOW_HZ - BLADE_REACH;
+    BLADE_CTR_HX = MOW_HX - BLADE_W / 2; BLADE_CTR_HZ = MOW_HZ - BLADE_W / 2;
+    CHAR_CTR_HX = LAWN_W / 2 + YARD_PAD - 0.03 - CHAR_R;
+    CHAR_CTR_HZ = LAWN_D / 2 + YARD_PAD - 0.03 - CHAR_R;
+    FX = LAWN_W / 2; FZ = LAWN_D / 2;
+    YARD_W = LAWN_W; YARD_D = LAWN_D;
+    return;
+  }
   if (plot.kind === 'suburb') {
     // пригород: периметр участка и посадки — препятствия, пределы езды свои
     BOUNDS = null;
@@ -257,6 +257,25 @@ function addSuburbObstacles() {
   for (const s of F.wood) {
     OBSTACLES.push({ x: (s.x0 + s.x1) / 2, z: (s.z0 + s.z1) / 2,
       w: Math.max(0.15, Math.abs(s.x1 - s.x0)), d: Math.max(0.15, Math.abs(s.z1 - s.z0)), pad: 0.1 });
+  }
+}
+
+// препятствия стадиона: трибуны, штанги и задние стойки ворот, рекламные щиты
+function addStadiumObstacles() {
+  const P = plot, gs = P.goal_spec;
+  for (const st of (P.stands || [])) OBSTACLES.push({ x: st.x, z: st.z, w: st.w, d: st.d, pad: 0.3 });
+  for (const gl of (P.goals || [])) {
+    const side = gl.side || Math.sign(gl.x) || 1;
+    const half = gs.inner_w / 2 + gs.post;
+    const px = gl.x - side * gs.post * 0.5;                 // ось штанги: задняя кромка на линии
+    const bx = gl.x + side * gs.net_depth_bottom;           // задние стойки у земли
+    for (const sz of [-1, 1]) {
+      OBSTACLES.push({ circle: true, x: px, z: gl.z + sz * half, r: gs.post / 2 + 0.3, pad: 0 });
+      OBSTACLES.push({ circle: true, x: bx, z: gl.z + sz * half, r: 0.1 + 0.3, pad: 0 });
+    }
+  }
+  for (const b of stadiumBoardPanels(P)) {
+    OBSTACLES.push({ x: b.x, z: b.z, w: Math.max(b.w, 0.18), d: Math.max(b.d, 0.18), pad: 0.05 });
   }
 }
 
@@ -1676,6 +1695,7 @@ function syncVisuals(dt) {
   camera.position.copy(camTarget).add(CAM_OFF);
   camera.lookAt(camTarget);
   updateCrownFade(dt);   // кроны не должны прятать манекен
+  updateStandFade(dt);   // и трибуны со стороны камеры — тоже
 }
 
 // ---------- тротуар и штакетник (плашечный периметр постера) ----------
@@ -2071,6 +2091,61 @@ function updateCrownFade(dt) {
     }
   }
   for (const c of fadeCrowns) c.tree.fade = false;    // к следующему кадру
+}
+
+// ---------- трибуны со стороны камеры тоже не прячут манекен ----------
+// Тот же механизм, что у крон: если трибуна на экране накрывает точку манекена
+// и стоит ближе к камере — плавно гасим её до 0.35.
+const fadeStands = [];
+const _fsBox = new THREE.Vector3();
+function registerStandFade(mesh, grp, st, top) {
+  const mat = mesh.material;                       // у каждой трибуны свой клон
+  mat.transparent = true; mat.depthWrite = true;
+  const edge = mesh.children[0];
+  let emat = null;
+  if (edge && edge.material === matOutline) {
+    emat = edge.material.clone();
+    emat.transparent = true; emat.depthWrite = true;
+    edge.material = emat;
+  }
+  const alongX = st.faces === '-z' || st.faces === '+z';
+  fadeStands.push({
+    mesh, mat, edge, emat, op: 1,
+    box: { x: st.x, z: st.z, w: st.w, d: st.d },
+    h: top,
+  });
+}
+
+function updateStandFade(dt) {
+  if (!fadeStands.length) return;
+  camera.updateMatrixWorld();
+  const [cx, cz] = charWorldXZ();
+  const ox = camera.position.x - cx, oy = camera.position.y - 1.0, oz = camera.position.z - cz;
+  const len = Math.hypot(ox, oy, oz) || 1;
+  const dx = ox / len, dy = oy / len, dz = oz / len;
+  const step = Math.max(0, Math.min(1, dt / 0.25));
+  for (const s of fadeStands) {
+    // луч от манекена к камере пересекает коробку трибуны? тогда она его закрывает
+    const b = s.box;
+    let t0 = 0, t1 = len;
+    for (const [o, d, lo, hi] of [[cx, dx, b.x - b.w / 2, b.x + b.w / 2],
+                                  [1.0, dy, 0, s.h],
+                                  [cz, dz, b.z - b.d / 2, b.z + b.d / 2]]) {
+      if (Math.abs(d) < 1e-6) { if (o < lo || o > hi) { t0 = 1; t1 = -1; break; } continue; }
+      let ta = (lo - o) / d, tb = (hi - o) / d;
+      if (ta > tb) { const q = ta; ta = tb; tb = q; }
+      t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+      if (t0 > t1) break;
+    }
+    const covers = t0 <= t1 && t0 < len && t0 > 0.05;
+    const want = covers ? CROWN_ALPHA : 1;
+    if (s.op !== want) {
+      s.op = want < s.op ? Math.max(want, s.op - step) : Math.min(want, s.op + step);
+      s.mat.opacity = s.op;
+      s.mat.depthWrite = s.op >= 0.999;
+      if (s.edge) s.edge.visible = s.op > 0.99;
+    }
+  }
 }
 
 // дерево пригорода: крона радиуса canopy, ствол радиуса trunk (по данным участка)
@@ -2596,132 +2671,347 @@ function buildSuburb(g, sink) {
   buildNeighbors(g);
 }
 
-// ---------- стадион ----------
-// разметка отдельным слоем поверх травы: не зависит от маски среза и видна
-// и на скошенном, и на высоком газоне
-function fieldLinesTexture(F) {
-  const W = 1024, H = Math.round(W * F.d / F.w);
-  const cv = document.createElement('canvas');
-  cv.width = W; cv.height = H;
-  const c = cv.getContext('2d');
-  const sx = W / F.w, sz = H / F.d;          // px на метр
-  const px = x => (x + F.w / 2) * sx, pz = z => (z + F.d / 2) * sz;
-  const lw = Math.max(2, 0.11 * sx);
-  c.strokeStyle = 'rgba(255,255,255,0.94)';
-  c.fillStyle = 'rgba(255,255,255,0.94)';
-  c.lineWidth = lw;
-  const inset = 0.4;
-  const hw = F.w / 2 - inset, hd = F.d / 2 - inset;
-  c.strokeRect(px(-hw), pz(-hd), hw * 2 * sx, hd * 2 * sz);
-  c.beginPath(); c.moveTo(px(0), pz(-hd)); c.lineTo(px(0), pz(hd)); c.stroke();
-  c.beginPath(); c.arc(px(0), pz(0), 2.9 * sx, 0, Math.PI * 2); c.stroke();
-  c.beginPath(); c.arc(px(0), pz(0), 0.16 * sx, 0, Math.PI * 2); c.fill();
-  for (const sgn of [-1, 1]) {
-    const boxW = 4.6, boxD = 11.2, goalW = 1.6, goalD = 5.4;
-    c.strokeRect(px(sgn * hw - sgn * boxW), pz(-boxD / 2), boxW * sx, boxD * sz);
-    c.strokeRect(px(sgn * hw - sgn * goalW), pz(-goalD / 2), goalW * sx, goalD * sz);
-    c.beginPath(); c.arc(px(sgn * (hw - 3.2)), pz(0), 0.13 * sx, 0, Math.PI * 2); c.fill();
-    // дуга штрафной
-    c.beginPath();
-    c.arc(px(sgn * (hw - 3.2)), pz(0), 2.9 * sx, sgn > 0 ? Math.PI * 0.62 : -Math.PI * 0.38, sgn > 0 ? Math.PI * 1.38 : Math.PI * 0.38);
-    c.stroke();
-    // угловые
-    for (const sz2 of [-1, 1]) {
-      c.beginPath();
-      c.arc(px(sgn * hw), pz(sz2 * hd), 0.35 * sx, 0, Math.PI * 2);
-      c.stroke();
+// ---------- стадион настоящего размера (D2) ----------
+// Разметка: плоскость над травой, линии считаются аналитически во фрагментном
+// шейдере в метрах поля — ровные на любом масштабе, без текстуры и «лесенки».
+function propMarkings(g, P) {
+  const M = P.markings, pitch = P.pitch, lawn = P.lawns[0];
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uPitch: { value: new THREE.Vector2(pitch.w / 2, pitch.d / 2) },
+      uPenalty: { value: new THREE.Vector2(M.penalty_area[0], M.penalty_area[1]) },
+      uGoalArea: { value: new THREE.Vector2(M.goal_area[0], M.goal_area[1]) },
+      uCircle: { value: M.center_circle_r },
+      uCorner: { value: M.corner_arc_r },
+      uLine: { value: M.line_width / 2 },
+      uSpot: { value: M.penalty_spot },
+      uSpotR: { value: M.center_spot_r },
+      uPenaltySpotR: { value: M.penalty_spot_r },
+      uAlpha: { value: 0.92 },
+    },
+    vertexShader: /* glsl */`
+      varying vec2 vP;
+      void main() {
+        vP = position.xy;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */`
+      precision highp float;
+      varying vec2 vP;
+      uniform vec2 uPitch;
+      uniform vec2 uPenalty;
+      uniform vec2 uGoalArea;
+      uniform float uCircle;
+      uniform float uCorner;
+      uniform float uLine;
+      uniform float uSpot;
+      uniform float uSpotR;
+      uniform float uPenaltySpotR;
+      uniform float uAlpha;
+
+      float sdBox(vec2 p, vec2 b) {
+        vec2 q = abs(p) - b;
+        return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+      }
+
+      void main() {
+        vec2 p = vP;
+        vec2 h = uPitch;
+        float d = abs(sdBox(p, h));                              // рамка поля
+        d = min(d, abs(p.x));                                    // средняя линия
+        d = min(d, abs(length(p) - uCircle));                    // центральный круг
+        float outsidePenalty = 0.0;
+        for (int i = 0; i < 2; i++) {
+          float s = i == 0 ? -1.0 : 1.0;
+          d = min(d, abs(sdBox(p - vec2(s * (h.x - uPenalty.x * 0.5), 0.0), uPenalty * 0.5)));
+          d = min(d, abs(sdBox(p - vec2(s * (h.x - uGoalArea.x * 0.5), 0.0), uGoalArea * 0.5)));
+          // дуга штрафной: окружность r = uCircle вокруг 11-м точки, только вне штрафной
+          float arc = abs(length(p - vec2(s * (h.x - uSpot), 0.0)) - uCircle);
+          float outsideArc = step(abs(p.x), h.x - uPenalty.x);
+          d = min(d, mix(1e6, arc, outsideArc));
+        }
+        // угловые дуги: четверть окружности внутри поля
+        for (int i = 0; i < 4; i++) {
+          float sx = (i == 0 || i == 3) ? -1.0 : 1.0;
+          float sz = i < 2 ? -1.0 : 1.0;
+          vec2 cc = vec2(sx * h.x, sz * h.y);
+          float ca = abs(length(p - cc) - uCorner);
+          float inside = step(p.x * sx, h.x) * step(p.y * sz, h.y);
+          d = min(d, mix(1e6, ca, inside));
+        }
+        float aa = max(fwidth(d), 0.0015);
+        float a = 1.0 - smoothstep(uLine - aa, uLine + aa, d);
+        // точки: центральная и 11-метровые — заливкой
+        float c0 = length(p);
+        a = max(a, 1.0 - smoothstep(uSpotR - aa, uSpotR + aa, c0));
+        for (int i = 0; i < 2; i++) {
+          float s = i == 0 ? -1.0 : 1.0;
+          float c1 = length(p - vec2(s * (h.x - uSpot), 0.0));
+          a = max(a, 1.0 - smoothstep(uPenaltySpotR - aa, uPenaltySpotR + aa, c1));
+        }
+        if (a < 0.004) discard;
+        gl_FragColor = vec4(vec3(1.0), a * uAlpha);
+      }`,
+  });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(lawn.w, lawn.d), mat);
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(lawn.x, 0.075, lawn.z);   // выше травы, ниже теней предметов
+  m.renderOrder = 3;
+  m.frustumCulled = false;
+  shadowSkip.push(m);           // разметка — декаль: в карту теней ей нельзя
+  g.add(m);
+  return m;
+}
+
+// ---------- трибуны ----------
+const STAND_COLORS = { concrete: 0xd9cfb2, seatA: 0xfcb715, seatB: 0xcf472a, wall: 0xf8efc6, roof: 0x7f8c74 };
+const matStandBase = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex });
+
+function standBox(parts, w, h, d, x, y, z, color, rotX = 0) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const n = geo.attributes.position.count;
+  const col = new THREE.Color(color);
+  const arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; }
+  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  if (rotX) geo.rotateX(rotX);
+  geo.translate(x, y, z);
+  parts.push(geo);
+}
+
+// ступенчатая трибуна лицом к полю: ряды растут в локальную +z, низ у -z
+function propStadiumStand(g, sink, st) {
+  const faces = st.faces || '+z';
+  // в JSON w×d — прямоугольник в мировых осях: у торцевых трибун длина по x,
+  // у боковых — по z. В локальных осях трибуны длина всегда по x, глубина по z.
+  const alongX = faces === '-z' || faces === '+z';
+  const w = alongX ? st.w : st.d, d = alongX ? st.d : st.w;
+  const rows = st.rows, rd = st.row_d || 0.8, rh = st.row_h || 0.4;
+  const yaw = faces === '+z' ? Math.PI : faces === '-z' ? 0 : faces === '+x' ? -Math.PI / 2 : Math.PI / 2;
+  const grp = new THREE.Group();
+  grp.position.set(st.x, 0, st.z);
+  grp.rotation.y = yaw;
+  const parts = [];
+  const uFront = -d / 2;
+  const lastY = 1.0 + (rows - 1) * rh;
+  // парапет у дорожки
+  standBox(parts, w, 1.0, 0.2, 0, 0.5, uFront + 0.1, STAND_COLORS.wall);
+  // ступени: ряд i — бетонная масса до высоты 1.0 + i*row_h
+  for (let i = 0; i < rows; i++) {
+    const h = 1.0 + i * rh;
+    standBox(parts, w, h, rd, 0, h / 2, uFront + (i + 0.5) * rd, STAND_COLORS.concrete);
+  }
+  // проход сверху и задняя стенка
+  const uWalk = uFront + rows * rd;
+  standBox(parts, w, lastY, d / 2 - uWalk, 0, lastY / 2, (uWalk + d / 2) / 2, STAND_COLORS.concrete);
+  standBox(parts, w, 1.4, 0.2, 0, lastY + 0.7, d / 2 - 0.1, STAND_COLORS.wall);
+  // сиденья через ряд + лестницы-проходы каждые 12 м
+  const aisles = [];
+  for (let x = -w / 2 + 12; x < w / 2 - 1.2; x += 12) aisles.push(x);
+  const segs = [];
+  let x0 = -w / 2 + 0.1;
+  for (const ax of aisles) { segs.push([x0, ax - 0.6]); x0 = ax + 0.6; }
+  segs.push([x0, w / 2 - 0.1]);
+  const seatD = 0.45, seatH = 0.15;
+  for (let i = 0; i < rows; i++) {
+    const y = 1.0 + i * rh;
+    const color = i % 2 === 0 ? STAND_COLORS.seatA : STAND_COLORS.seatB;
+    for (const [a, b] of segs) {
+      if (b - a < 0.3) continue;
+      standBox(parts, b - a, seatH, seatD, (a + b) / 2, y + seatH / 2,
+        uFront + i * rd + seatD / 2 + 0.05, color);
     }
   }
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
-}
-
-function propFieldLines(g, F) {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(F.w, F.d), matLines.clone());
-  m.material.map = fieldLinesTexture(F);
-  m.material.needsUpdate = true;
-  m.rotation.x = -Math.PI / 2;
-  m.position.set(F.x, 0.075, F.z);   // выше травы (3.5 см), ниже теней предметов
-  m.renderOrder = 3;
-  g.add(m);
-}
-
-// трибуна: ступени, растущие в локальную +z (от поля), плюс задняя стенка
-function propStand(g, sink, { x, z, w, d, rows = 4, yaw = 0 }) {
-  const grp = new THREE.Group();
-  grp.position.set(x, 0, z);
-  grp.rotation.y = yaw;
-  const stepD = d / rows, stepH = 0.34;
-  for (let i = 0; i < rows; i++) {
-    const h = stepH * (i + 1);
-    const step = new THREE.Mesh(new THREE.BoxGeometry(w, h, stepD), i % 2 ? matSeat : matSeatDark);
-    step.position.set(0, h / 2, -d / 2 + stepD * (i + 0.5));
-    grp.add(outlined(step));
+  // козырёк главной трибуны: наклонная плита от 2 м перед первым рядом до задней стены
+  if (st.roof) {
+    const topY = rows * rh + 5;
+    const uA = uFront - 2, uB = d / 2;
+    const rise = 1.5;
+    const len = Math.hypot(uB - uA, rise);
+    const ang = Math.atan2(rise, uB - uA);
+    standBox(parts, w, 0.12, len, 0, topY - rise / 2 + 0.06, (uA + uB) / 2, STAND_COLORS.roof, -ang);
+    for (let x = -w / 2 + 6; x <= w / 2 - 6 + 0.01; x += 12) {
+      standBox(parts, 0.25, topY, 0.25, x, topY / 2, d / 2 - 0.3, STAND_COLORS.concrete);
+    }
   }
-  const wallH = stepH * rows + 0.55;
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(w, wallH, 0.18), matSeat);
-  wall.position.set(0, wallH / 2, d / 2 - 0.09);
-  grp.add(outlined(wall));
+  const merged = mergeGeometries(parts, false);
+  parts.forEach(q => q.dispose());
+  const mesh = new THREE.Mesh(merged, matStandBase.clone());
+  grp.add(outlined(mesh));
   g.add(grp);
-  shBox(sink, x, z, w, d, stepH * rows, yaw);
-  return grp;
+  shBox(sink, st.x, st.z, st.w, st.d, st.roof ? rows * rh + 5 : lastY + 1.4);   // прямоугольник уже в мировых осях
+  return { grp, mesh, top: st.roof ? rows * rh + 5 : lastY + 1.4 };
 }
 
-// ворота: штанги, перекладина и сетка
-function propGoal(g, sink, { x, z, w = 7.3, h = 2.44, depth = 1.7, yaw = 0 }) {
+// ---------- ворота FIFA ----------
+function propStadiumGoal(g, sink, gl, spec) {
+  const side = gl.side || Math.sign(gl.x) || 1;      // за линией ворот: +x у правых, -x у левых
   const grp = new THREE.Group();
-  grp.position.set(x, 0, z);
-  grp.rotation.y = yaw;
-  const post = (ax) => {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, h, 10), matWhite);
-    m.position.set(ax, h / 2, 0);
+  grp.position.set(gl.x, 0, gl.z);
+  grp.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;   // локальный +z — к полю
+  const half = spec.inner_w / 2 + spec.post;         // оси штанг: 3.72
+  const H = spec.inner_h;
+  const dTop = spec.net_depth_top, dBot = spec.net_depth_bottom;
+  const post = (x, z, h, r = spec.post / 2) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 10), matWhite);
+    m.position.set(x, h / 2, z);
     grp.add(outlined(m));
+    return m;
   };
-  post(-w / 2); post(w / 2);
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(w + 0.15, 0.15, 0.15), matWhite);
-  bar.position.set(0, h, 0);
+  post(-half, spec.post / 2, H); post(half, spec.post / 2, H);     // задняя кромка ровно на линии
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(spec.post / 2, spec.post / 2, half * 2, 10), matWhite);
+  bar.rotation.z = Math.PI / 2;                    // перекладина вдоль ширины ворот (локальная x)
+  bar.position.set(0, H + spec.post / 2, spec.post / 2);
   grp.add(outlined(bar));
-  const net = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth, 8, 4, 2), matNet);
-  net.position.set(0, h / 2, -depth / 2);
+  // задние стойки-рамы и трубы каркаса
+  const tube = (a, b, r = 0.025) => {
+    const dir = new THREE.Vector3().subVectors(b, a);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, dir.length(), 6), matWhite);
+    m.position.copy(a).addScaledVector(dir, 0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    grp.add(m);
+  };
+  for (const sx of [-half, half]) {
+    tube(new THREE.Vector3(sx, 0, 0), new THREE.Vector3(sx, 0, -dBot));
+    tube(new THREE.Vector3(sx, H, -dTop), new THREE.Vector3(sx, 0, -dBot));
+    tube(new THREE.Vector3(sx, H, 0), new THREE.Vector3(sx, H, -dTop));
+  }
+  tube(new THREE.Vector3(-half, 0, -dBot), new THREE.Vector3(half, 0, -dBot));
+  tube(new THREE.Vector3(-half, H, -dTop), new THREE.Vector3(half, H, -dTop));
+  // сетка: крыша, задняя стенка, бока — LineSegments ячейкой net_mesh
+  const cell = spec.net_mesh || 0.12;
+  const pts = [];
+  const seg = (a, b) => { pts.push(a[0], a[1], a[2], b[0], b[1], b[2]); };
+  for (let z = 0; z >= -dTop - 1e-6; z -= cell) seg([-half, H, z], [half, H, z]);
+  for (let x = -half; x <= half + 1e-6; x += cell) seg([x, H, 0], [x, H, -dTop]);
+  const backLen = Math.hypot(dBot - dTop, H);
+  const tStep = cell / backLen;
+  for (let t = 0; t <= 1 + 1e-6; t += tStep) {
+    const z = -dTop - (dBot - dTop) * t, y = H * (1 - t);
+    seg([-half, y, z], [half, y, z]);
+  }
+  for (let x = -half; x <= half + 1e-6; x += cell) seg([x, H, -dTop], [x, 0, -dBot]);
+  for (const sx of [-half, half]) {
+    // бока: вертикали и горизонтали между штангой и задней стенкой
+    for (let z = 0; z >= -dBot - 1e-6; z -= cell) {
+      const yTop = z >= -dTop ? H : H * (1 - (-z - dTop) / (dBot - dTop));
+      seg([sx, 0, z], [sx, yTop, z]);
+    }
+    for (let y = cell; y < H; y += cell) {
+      const zb = y >= H - 1e-6 ? -dTop : -dTop - (dBot - dTop) * (1 - y / H);
+      seg([sx, y, 0], [sx, y, zb]);
+    }
+  }
+  const netGeo = new THREE.BufferGeometry();
+  netGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  const net = new THREE.LineSegments(netGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
+  shadowSkip.push(net);
   grp.add(net);
   g.add(grp);
-  shBox(sink, x, z, w, depth, h, yaw);
+  shBox(sink, gl.x, gl.z, spec.net_depth_bottom, spec.inner_w, H * 0.5, 0);
   return grp;
 }
 
-function buildStadium(g, sink) {
-  const P = plot, F = P.field;
-  // кольцевая дорожка вокруг поля (асфальт)
-  const ring = 1.4;
-  const slabs = [
-    { x: 0, z: -(F.d / 2 + ring / 2), w: F.w + ring * 2, d: ring },
-    { x: 0, z: F.d / 2 + ring / 2, w: F.w + ring * 2, d: ring },
-    { x: -(F.w / 2 + ring / 2), z: 0, w: ring, d: F.d },
-    { x: F.w / 2 + ring / 2, z: 0, w: ring, d: F.d },
-  ];
-  for (const r of slabs) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.d), matAsphalt);
-    m.rotation.x = -Math.PI / 2;
-    m.position.set(r.x, 0.004, r.z);
-    g.add(m);
+// ---------- угловые флажки, рекламные щиты, дорожка ----------
+function propCornerFlags(g, P) {
+  const F = P.corner_flags, pitch = P.pitch;
+  const hx = pitch.w / 2, hz = pitch.d / 2;
+  const matFlag = new THREE.MeshBasicMaterial({ color: F.color, side: THREE.DoubleSide });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const x = sx * hx, z = sz * hz;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, F.h, 6), matWhite);
+    pole.position.set(x, F.h / 2, z);
+    g.add(pole);
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(F.flag[0], F.flag[1]), matFlag);
+    flag.position.set(x + F.flag[0] / 2 * sx, F.h - F.flag[1] / 2, z);
+    g.add(flag);
   }
-  propFieldLines(g, F);
-  for (const st of (P.stands || [])) propStand(g, sink, st);
-  for (const gl of (P.goals || [])) propGoal(g, sink, gl);
-  if (!ghostBuild) propRoad(g, { hz: LAWN_D / 2, gap: 2.4, width: 6.0 });
-  // за забором — бледные дома соседей, чтобы стадион не висел в пустоте
-  for (const gh of (P.ghosts || [])) propGhostHouse(g, gh);
-  for (const [x, z] of (P.ghostTrees || [])) propGhostTree(g, { x, z, s: 0.9 });
 }
 
+// щиты: 4 м от линий поля, панели 6 м чередующихся цветов, разрыв 7 м напротив ворот
+function stadiumBoardPanels(P) {
+  const B = P.boards, pitch = P.pitch, lawn = P.lawns[0];
+  const off = B.offset_from_line, pw = B.panel_w;
+  const colors = B.colors.map(c => new THREE.Color(c).getHex());
+  const panels = [];
+  // боковые: 4 м от боковой линии — это ещё на траве? нет: трава +3 м, значит 4 м уже на дорожке
+  const zSide = pitch.d / 2 + off;                       // 34 + 4 = 38 — на бетоне (37..41)
+  const xEnd = lawn.w / 2 + 0.3;                         // 57.8 — на дорожке (57.5..61.5)
+  const nSide = Math.max(1, Math.round((2 * xEnd) / pw));
+  const sideW = (2 * xEnd) / nSide;
+  for (const sz of [-1, 1]) {
+    for (let i = 0; i < nSide; i++) {
+      const x = -xEnd + (i + 0.5) * sideW;
+      panels.push({ x, z: sz * zSide, w: sideW, d: 0.15, color: colors[i % colors.length] });
+    }
+  }
+  // за воротами: разрыв 7 м напротив ворот
+  const runZ = (lawn.d / 2 + 0.3 - 3.5);                 // от 3.5 до 37.3
+  for (const sx of [-1, 1]) {
+    const n = Math.max(1, Math.round(runZ / pw));
+    const panelD = runZ / n;
+    for (let i = 0; i < n; i++) {
+      const z = 3.5 + (i + 0.5) * panelD;
+      panels.push({ x: sx * xEnd, z, w: 0.15, d: panelD, color: colors[(i + 1) % colors.length] });
+      panels.push({ x: sx * xEnd, z: -z, w: 0.15, d: panelD, color: colors[(i + 1) % colors.length] });
+    }
+  }
+  return panels;
+}
+
+function propBoards(g, sink, P) {
+  for (const b of stadiumBoardPanels(P)) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(b.w, P.boards.h, b.d),
+      new THREE.MeshBasicMaterial({ color: b.color }));
+    m.position.set(b.x, P.boards.h / 2, b.z);
+    shadowSkip.push(m);
+    g.add(outlined(m));
+    shBox(sink, b.x, b.z, Math.max(b.w, 0.2), Math.max(b.d, 0.2), P.boards.h);
+  }
+}
+
+function propApron(g, P) {
+  const lawn = P.lawns[0], aw = P.apron.width;
+  const w = lawn.w, d = lawn.d;
+  const rects = [
+    { x: 0, z: -(d / 2 + aw / 2), w: w + 2 * aw, d: aw },
+    { x: 0, z: d / 2 + aw / 2, w: w + 2 * aw, d: aw },
+    { x: -(w / 2 + aw / 2), z: 0, w: aw, d: d },
+    { x: w / 2 + aw / 2, z: 0, w: aw, d: d },
+  ];
+  for (const r of rects) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.d), matConcrete);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(r.x, 0.006, r.z);
+    shadowSkip.push(m);
+    g.add(m);
+  }
+}
+
+// ---------- композиция стадиона ----------
+function buildStadium(g, sink) {
+  const P = plot;
+  propApron(g, P);
+  propMarkings(g, P);
+  propBoards(g, sink, P);
+  propCornerFlags(g, P);
+  for (const st of (P.stands || [])) {
+    const built = propStadiumStand(g, sink, st);
+    if (st.side === 'near' || st.side === 'right') {
+      registerStandFade(built.mesh, built.grp, st, built.top);
+    }
+  }
+  for (const gl of (P.goals || [])) propStadiumGoal(g, sink, gl, P.goal_spec);
+}
 // ---------- проверка планировки участка (приёмка) ----------
 // кусты/деревья не под домом и не на газоне, газоны не лезут под строения и за
 // предел езды, асфальт не поверх травы, всё внутри забора
 function layoutProblems() {
   const P = plot, out = [];
   if (P.kind === 'suburb') return suburbLayoutProblems();
+  if (P.kind === 'stadium') return out;   // у стадиона своя геометрия, проверка D1b к нему не относится
   const hx = LAWN_W / 2, hz = LAWN_D / 2;
   const rect = (o, name) => ({ name, x: o.x, z: o.z, w: o.w, d: o.d });
   const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w / 2, b.x + b.w / 2) - Math.max(a.x - a.w / 2, b.x - b.w / 2))
@@ -3243,13 +3533,17 @@ function buildYard() {
   if (yardGroup) { scene.remove(yardGroup); disposeGroup(yardGroup); }
   for (const c of fadeCrowns) { c.mat.dispose(); if (c.emat) c.emat.dispose(); }   // клоны материалов крон старого участка
   fadeCrowns.length = 0;
+  for (const c of fadeStands) { c.mat.dispose(); if (c.emat) c.emat.dispose(); }
+  fadeStands.length = 0;
+  shadowSkip = [];
   const g = new THREE.Group();
   yardGroup = g;
   scene.add(g);
 
   const suburb = plot.kind === 'suburb';
-  if (suburb) {
-    // пригород: плоский кремовый фон вокруг участка (тротуар и полоса — на участке)
+  const stadium = plot.kind === 'stadium';
+  if (suburb || stadium) {
+    // пригород и стадион: плоский кремовый фон вокруг (за трибунами — кремовый)
     sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(400, 300), matGhostFill);
   } else {
     // тротуар вокруг двора: большая кремовая подложка с плиткой и швами
@@ -3266,7 +3560,7 @@ function buildYard() {
     const built = buildSuburbFences(g);
     picketPos = built.pickets;
     fenceRuns = built.runs;
-  } else {
+  } else if (!stadium) {
     // штакетник по периметру (в бледной копии — тот же)
     const gate = plot.kind === 'estate' ? plot.gate : null;
     const built = buildFenceInto(g, FX, FZ, gate);
@@ -3287,7 +3581,7 @@ function buildYard() {
       pushQuad([r.x0 + shOff.x * t0, r.z0 + shOff.y * t0], [r.x1 + shOff.x * t0, r.z1 + shOff.y * t0],
                [r.x1 + shOff.x * t1, r.z1 + shOff.y * t1], [r.x0 + shOff.x * t1, r.z0 + shOff.y * t1]);
     }
-  } else {
+  } else if (!stadium) {
     for (const [t0, t1] of bands) {
       for (const sz of [FZ, -FZ]) {
         pushQuad([-FX + shOff.x * t0, sz + shOff.y * t0], [FX + shOff.x * t0, sz + shOff.y * t0],
@@ -3309,15 +3603,19 @@ function buildYard() {
   const decorVerts = [];
   buildDecor(g, decorVerts);
 
-  const combGeo = new THREE.BufferGeometry();
-  combGeo.setAttribute('position',
-    new THREE.Float32BufferAttribute(shVerts.flatMap(([x, z]) => [x, 0.05, z]), 3));
-  fenceShadow = new THREE.Mesh(combGeo, matFenceShadow);
-  // после всех opaque-мешей (земля/тротуар/забор/косилка/фигура — renderOrder 0):
-  // буфер глубины уже содержит их силуэты, тень не перекрывает ни один из них
-  fenceShadow.renderOrder = 5;
-  fenceShadow.frustumCulled = false;
-  g.add(fenceShadow);
+  if (shVerts.length) {
+    const combGeo = new THREE.BufferGeometry();
+    combGeo.setAttribute('position',
+      new THREE.Float32BufferAttribute(shVerts.flatMap(([x, z]) => [x, 0.05, z]), 3));
+    fenceShadow = new THREE.Mesh(combGeo, matFenceShadow);
+    // после всех opaque-мешей (земля/тротуар/забор/косилка/фигура — renderOrder 0):
+    // буфер глубины уже содержит их силуэты, тень не перекрывает ни один из них
+    fenceShadow.renderOrder = 5;
+    fenceShadow.frustumCulled = false;
+    g.add(fenceShadow);
+  } else {
+    fenceShadow = null;
+  }
 
   if (decorVerts.length) {
     const dgeo = new THREE.BufferGeometry();
@@ -3541,7 +3839,9 @@ function updateFigureShadow() {
   figureShadowGeo.setDrawRange(0, fsCount);
 }
 
+let shadowSkip = [];   // плоские декорации стадиона: их тень уже есть в shBox-декалях
 function renderShadowPass() {
+  for (const m of shadowSkip) m.visible = false;
   shadowCam.position.set(state.x, 0, state.z).addScaledVector(SUN, 45);
   shadowCam.lookAt(state.x, 0, state.z);
   shadowCam.updateMatrixWorld();
@@ -3555,6 +3855,7 @@ function renderShadowPass() {
   scene.overrideMaterial = null;
   renderer.setRenderTarget(null);
   scene.background = bg;
+  for (const m of shadowSkip) m.visible = true;
 }
 
 // ---------- отладочная проекция: корпус / нож / отпечаток в маске ----------
