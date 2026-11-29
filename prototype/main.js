@@ -508,7 +508,7 @@ function saveMask(i) {
   const canvas = document.createElement('canvas');
   canvas.width = mask.W; canvas.height = mask.H;
   canvas.getContext('2d').drawImage(maskCanvas, 0, 0);
-  savedMasks.set(i, { canvas, minX: mask.minX, minZ: mask.minZ, ppm: mask.ppm });
+  savedMasks.set(i, { canvas, minX: mask.minX, minZ: mask.minZ, ppm: mask.ppm, pct: mowedFraction() });
 }
 
 function restoreMask(i) {
@@ -3972,7 +3972,7 @@ function buildProgressRegion() {
   }
 }
 buildProgressRegion();
-const progressEl = document.getElementById('menuPct');   // процент живёт в меню участка
+const progressEl = document.getElementById('menuPct');   // процент живёт в шапке меню
 let lastProgress = '';
 // маска одна на все участки: в прогресс берём прямоугольник текущего газона
 function drawMaskToProgress() {
@@ -3999,67 +3999,121 @@ function updateProgress(force) {
   else if (n >= MOW_PIXELS) label = '100';
   else if (f * 100 < 1) label = '<1';
   else label = String(Math.floor(f * 100));
-  const txt = `Mowed ${label}%`;
+  const txt = `${label}% mowed`;
   if (force || txt !== lastProgress) {
-    progressEl.textContent = txt;
+    if (progressEl) progressEl.textContent = txt;
     lastProgress = txt;
   }
 }
 
-// ---------- меню участка и техники ----------
+// ---------- меню (F7) ----------
 const menuEl = document.getElementById('menu');
-const menuPlotEl = document.getElementById('menuPlot');
-const menuHint = document.getElementById('menuHint');
 const menuPlots = document.getElementById('menuPlots');
-
-// карточки участков с миниатюрами; текущий выделен, выбранный ждёт кнопку Go
-let menuSel = -1;
-const menuGo = document.getElementById('menuGo');
-
-// Restart просит подтверждение: первый клик взводит, второй в течение 3 с сбрасывает
+const menuEyebrow = document.getElementById('menuEyebrow');
+const menuTitle = document.getElementById('menuTitle');
+const menuPctEl = document.getElementById('menuPct');
+const menuAwayEl = document.getElementById('menuAway');
+const menuNote = document.getElementById('menuNote');
+const menuSound = document.getElementById('menuSound');
 const restartBtn = document.querySelector('#menu [data-act="reset"]');
+const primaryBtns = [...document.querySelectorAll('#menu [data-act="back"]')];
+const phoneQuery = matchMedia('(max-width: 720px)');
+
+// порядок по длине сессии: Small, Medium, Big, Stadium
+const YARD_ORDER = [2, 1, 0, 3];
+const YARD_META = {
+  0: 'Long · about 10 min',
+  1: 'Short · about 5 min',
+  2: 'Quick · about 3 min',
+  3: 'Endless · hours of grass',
+};
+let menuSel = -1;          // раскрытая строка (−1 — нет)
 let restartTimer = 0;
+
+for (const i of YARD_ORDER) {
+  const P = PLOTS[i];
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.dataset.plot = String(i);
+  const pick = document.createElement('button');
+  pick.type = 'button';
+  pick.className = 'pick';
+  pick.dataset.act = 'pick';
+  const img = document.createElement('img');
+  img.className = 'thumb';
+  img.src = `assets/thumbs/p${i}.png`;
+  img.alt = '';
+  img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
+  const text = document.createElement('span');
+  text.className = 'rowtext';
+  const name = document.createElement('span');
+  name.className = 'rname';
+  name.textContent = P.name;
+  const meta = document.createElement('span');
+  meta.className = 'rmeta';
+  meta.textContent = YARD_META[i] || '';
+  text.append(name, meta);
+  const tag = document.createElement('span');
+  tag.className = 'tag';
+  pick.append(img, text, tag);
+  const go = document.createElement('div');
+  go.className = 'go';
+  const goBtn = document.createElement('button');
+  goBtn.type = 'button';
+  goBtn.className = 'gobtn';
+  goBtn.dataset.act = 'go';
+  goBtn.textContent = `Go to ${P.name} →`;
+  go.append(goBtn);
+  row.append(pick, go);
+  menuPlots.appendChild(row);
+}
+
 function cancelRestartConfirm() {
   if (restartTimer) { clearTimeout(restartTimer); restartTimer = 0; }
-  restartBtn.textContent = 'Restart';
+  restartBtn.textContent = `Restart ${plot.name}`;
   restartBtn.classList.remove('confirm');
 }
 
-for (let i = 0; i < PLOTS.length; i++) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'yard';
-  b.dataset.plot = String(i);
-  b.innerHTML = `<span class="thumb"><img alt=""></span><span class="yname"></span>`;
-  b.querySelector('.yname').textContent = PLOTS[i].name;
-  const img = b.querySelector('img');
-  img.src = `assets/thumbs/p${i}.png`;
-  img.alt = PLOTS[i].name;
-  img.addEventListener('error', () => { img.style.display = 'none'; });
-  b.addEventListener('click', () => {
-    menuSel = (i === plotIndex || i === menuSel) ? -1 : i;
-    refreshMenu();
-  });
-  menuPlots.appendChild(b);
-}
-
 function refreshMenu() {
-  menuPlotEl.textContent = plot.name;
-  for (const b of menuPlots.children) {
-    const i = Number(b.dataset.plot);
-    b.classList.toggle('active', i === plotIndex);
-    b.classList.toggle('sel', i === menuSel && i !== plotIndex);
-    const here = b.querySelector('.here');
-    if (i === plotIndex && !here) {
-      const tag = document.createElement('span');
-      tag.className = 'here';
-      tag.textContent = 'now';
-      b.appendChild(tag);
-    } else if (i !== plotIndex && here) here.remove();
+  const away = menu.reason === 'away';
+  // шапка
+  menuEyebrow.textContent = away ? 'Off the lawn' : 'Paused';
+  menuTitle.textContent = away ? 'You stepped off the lawn' : plot.name;
+  menuPctEl.classList.toggle('hidden', away);
+  const pp = menuPctEl.parentElement.querySelector('.pp');
+  if (pp) pp.classList.toggle('hidden', away);
+  menuAwayEl.classList.toggle('hidden', !away);
+  if (away) menuAwayEl.textContent = `Head back to ${plot.name}, or pick another yard.`;
+  menuNote.classList.toggle('hidden', !away);
+  menuSound.classList.toggle('hidden', away);
+  // главная кнопка
+  for (const btn of primaryBtns) {
+    if (away) {
+      btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M15 10H5M9 5l-5 5 5 5" fill="none" stroke="#101407" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg> Back to the lawn';
+    } else {
+      btn.innerHTML = btn.classList.contains('primary-desktop') ? 'Keep mowing <span class="key">M</span>' : 'Keep mowing';
+    }
   }
-  const showGo = menuSel >= 0 && menuSel !== plotIndex;
-  menuGo.classList.toggle('hidden', !showGo);
-  menuGo.textContent = showGo ? `Go to ${PLOTS[menuSel].name}` : 'Go';
+  // строки участков
+  for (const row of menuPlots.children) {
+    const i = Number(row.dataset.plot);
+    const here = i === plotIndex;
+    row.classList.toggle('here', here);
+    row.classList.toggle('open', !here && i === menuSel);
+    const tag = row.querySelector('.tag');
+    if (here) {
+      tag.textContent = 'You are here';
+      row.classList.remove('has-pct');
+    } else {
+      const saved = savedMasks.get(i);
+      const pct = saved && isFinite(saved.pct) ? Math.floor(saved.pct * 100) : 0;
+      tag.textContent = pct > 0 ? `${pct}%` : '';
+      row.classList.toggle('has-pct', pct > 0);
+    }
+  }
+  restartBtn.textContent = `Restart ${plot.name}`;
+  restartBtn.classList.remove('confirm');
+  if (restartTimer) { clearTimeout(restartTimer); restartTimer = 0; }
   updateProgress(true);
 }
 
@@ -4068,20 +4122,20 @@ function openMenu(reason = 'button') {
   menu.open = true;
   menu.reason = reason;
   keys.up = keys.down = keys.left = keys.right = false;
-  menuHint.textContent = reason === 'away'
-    ? 'You are off the lawn — pick a yard or head back.'
-    : 'Pick a yard, switch machines, or go back to mowing.';
-  // из «отъехал» сразу показываем список участков, из кнопки — по нажатию
-  menuPlots.classList.toggle('collapsed', reason !== 'away');
-  updateProgress(true);
+  // «ушёл»: сразу раскрыта первая строка, которая не текущая
+  menuSel = reason === 'away' ? (YARD_ORDER.find(i => i !== plotIndex) ?? -1) : -1;
   refreshMenu();
   menuEl.classList.remove('hidden');
+  const target = phoneQuery.matches ? primaryBtns[1] : primaryBtns[0];
+  if (target) setTimeout(() => target.focus(), 0);
 }
 
 function closeMenu() {
   if (!menu.open) return;
   cancelRestartConfirm();   // закрыли меню — подтверждение сброшено
   menu.open = false;
+  menuSel = -1;
+  if (menuEl.contains(document.activeElement)) document.activeElement.blur();
   menuEl.classList.add('hidden');
   const dist = lawnDistance(state.x, state.z);   // считаем заново: телепорт не обновляет кэш
   offLawnDist = dist;
@@ -4099,16 +4153,42 @@ function closeMenu() {
   }
 }
 
+// Tab и Shift+Tab ходят только внутри меню
+menuEl.addEventListener('keydown', e => {
+  if (e.code !== 'Tab' || !menu.open) return;
+  const items = [...menuEl.querySelectorAll('button:not([disabled]), input:not([disabled])')]
+    .filter(el => el.offsetParent !== null);
+  if (!items.length) return;
+  const first = items[0], last = items[items.length - 1];
+  if (e.shiftKey && (document.activeElement === first || !menuEl.contains(document.activeElement))) {
+    last.focus(); e.preventDefault();
+  } else if (!e.shiftKey && (document.activeElement === last || !menuEl.contains(document.activeElement))) {
+    first.focus(); e.preventDefault();
+  }
+});
+
 menuEl.addEventListener('click', e => {
-  if (e.target === menuEl) { closeMenu(); return; }
+  if (e.target === menuEl || e.target.classList.contains('backdrop')) { closeMenu(); return; }
   const btn = e.target.closest('button');
   if (!btn) return;
   const act = btn.dataset.act;
-  if (act === 'back') closeMenu();
-  else if (act === 'reset') {
+  if (act === 'close' || act === 'back') { closeMenu(); return; }
+  if (act === 'pick') {
+    const i = Number(btn.closest('.row').dataset.plot);
+    if (i === plotIndex) return;
+    menuSel = menuSel === i ? -1 : i;
+    refreshMenu();
+    return;
+  }
+  if (act === 'go') {
+    const i = Number(btn.closest('.row').dataset.plot);
+    if (i !== plotIndex) { applyPlot(i); menuSel = -1; closeMenu(); }
+    return;
+  }
+  if (act === 'reset') {
     if (!restartTimer) {
       // первый клик: кнопка просит подтверждения и ждёт 3 секунды
-      restartBtn.textContent = 'Tap again to restart';
+      restartBtn.textContent = phoneQuery.matches ? 'Tap again to clear' : `Tap again to clear ${plot.name}`;
       restartBtn.classList.add('confirm');
       restartTimer = setTimeout(cancelRestartConfirm, 3000);
     } else {
@@ -4116,13 +4196,9 @@ menuEl.addEventListener('click', e => {
       cancelRestartConfirm();
       savedMasks.delete(plotIndex);
       reset();
-      closeMenu();
+      refreshMenu();
     }
   }
-  else if (act === 'go') {
-    if (menuSel >= 0 && menuSel !== plotIndex) { applyPlot(menuSel); menuSel = -1; closeMenu(); }
-  } else if (act === 'trimmer' || act === 'tractor') menuHint.textContent = 'This machine is coming soon.';
-  else if (act === 'mower') menuHint.textContent = 'The mower you have — push it and mind the corners.';
 });
 
 document.getElementById('menuBtn').addEventListener('click', () => (menu.open ? closeMenu() : openMenu('button')));
@@ -4505,8 +4581,8 @@ function syncVolUI() {
   if (volMotorEl) { volMotorEl.value = String(Math.round(v.motor * 100)); }
   if (volNatureEl) { volNatureEl.value = String(Math.round(v.nature * 100)); }
   const ml = document.getElementById('volMotorVal'), nl = document.getElementById('volNatureVal');
-  if (ml) ml.textContent = Math.round(v.motor * 100) + '%';
-  if (nl) nl.textContent = Math.round(v.nature * 100) + '%';
+  if (ml) ml.textContent = String(Math.round(v.motor * 100));
+  if (nl) nl.textContent = String(Math.round(v.nature * 100));
 }
 if (volMotorEl) {
   volMotorEl.addEventListener('input', () => { SFX.setMotorVol(volMotorEl.value / 100); syncVolUI(); });
