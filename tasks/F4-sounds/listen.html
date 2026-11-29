@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F4 — звуки-кандидаты Lawnditation</title>
+<style>
+  :root { --cream:#fdefb1; --ink:#101407; --amber:#fcb715; --paper:#fef4b9; --teal:#5b9686; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:18px 16px 90px; background:var(--cream); color:var(--ink);
+         font:15px/1.45 ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { font-size:13px; opacity:.7; margin-bottom:14px; }
+  .mix { background:var(--paper); border:2px solid var(--ink); border-radius:14px; padding:12px 14px; margin-bottom:18px;
+         box-shadow:0 6px 0 rgba(16,20,7,.12); }
+  .mix h2 { font-size:16px; margin:0 0 8px; }
+  .mixrow { display:grid; grid-template-columns:150px 1fr 150px; gap:8px; align-items:center; padding:3px 0; }
+  .mixrow .lbl { font-size:12.5px; font-weight:700; }
+  .mixrow .radios { display:flex; gap:10px; font-size:12.5px; flex-wrap:wrap; }
+  .mixrow .radios label { display:flex; gap:4px; align-items:center; cursor:pointer; }
+  .mixrow input[type=range] { width:100%; }
+  .mixrow .val { font-size:12px; font-variant-numeric:tabular-nums; text-align:right; }
+  .layer { background:var(--paper); border:2px solid var(--ink); border-radius:14px; padding:12px 14px; margin-bottom:14px;
+           box-shadow:0 6px 0 rgba(16,20,7,.12); }
+  .layer h2 { font-size:16px; margin:0 0 2px; }
+  .layer .kind { font-size:11.5px; opacity:.65; margin-bottom:8px; }
+  .cand { border-top:1px dashed rgba(16,20,7,.25); padding:9px 0 7px; display:grid;
+          grid-template-columns:38px 1fr auto; gap:10px; align-items:center; }
+  .mixrow > div:last-child { display:flex; gap:8px; align-items:center; }
+  .mixrow .val { width:36px; }
+  .cand:first-of-type { border-top:0; }
+  .cand .tag { font-weight:800; font-size:13px; background:var(--amber); border:2px solid var(--ink);
+               border-radius:8px; text-align:center; padding:2px 0; }
+  .cand .meta { font-size:12.5px; line-height:1.35; min-width:0; }
+  .cand .meta .title { font-weight:700; }
+  .cand .meta .src { opacity:.72; font-size:11.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .cand .meta a { color:#7a4a00; }
+  .cand .ctl { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
+  button { font:inherit; font-weight:700; font-size:12.5px; padding:7px 11px; border-radius:10px; border:2px solid var(--ink);
+           background:var(--paper); color:var(--ink); cursor:pointer; }
+  button:active { transform:scale(.98); }
+  button.on { background:var(--amber); }
+  button.big { font-size:14px; padding:9px 16px; }
+  .sw { display:flex; align-items:center; gap:5px; font-size:12px; opacity:.9; }
+  .badge { font-size:10.5px; font-weight:800; letter-spacing:.03em; text-transform:uppercase; padding:1px 6px;
+           border:2px solid var(--ink); border-radius:6px; background:#e8f3c8; }
+  .badge.warn { background:#ffd9c9; }
+  .bar { position:fixed; left:0; right:0; bottom:0; background:var(--paper); border-top:2px solid var(--ink);
+         padding:10px 16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; z-index:5; }
+  .bar .out { font-size:12px; opacity:.75; }
+  #err { background:#ffd9c9; border:2px solid var(--ink); border-radius:10px; padding:10px 12px; margin-bottom:14px; display:none; }
+  .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .small { font-size:11.5px; opacity:.7; }
+</style>
+</head>
+<body>
+<h1>F4 — кандидаты звуков</h1>
+<div class="sub">Слушай, сравнивай, выбери по одному на слой. Только CC0 (Freesound, HQ-превью). Микс — 2 минуты.</div>
+<div id="err"></div>
+
+<div class="mix">
+  <h2>Микс</h2>
+  <div id="mixRows"></div>
+  <div style="margin-top:10px; display:flex; gap:10px; align-items:center; flex-wrap:wrap">
+    <button id="mixPlay" class="big on">Играть микс (2 мин)</button>
+    <button id="mixStop" class="big">Стоп</button>
+    <span id="mixTime" class="small mono"></span>
+  </div>
+</div>
+
+<div id="layers"></div>
+
+<div class="bar">
+  <button id="copySel" class="big on">Скопировать выбор</button>
+  <span id="copyOut" class="out mono small"></span>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const ROOT = new URL('../../', location.href);       // корень проекта (listen.html лежит в tasks/F4-sounds/)
+  const url = p => new URL(p, ROOT).href;
+  const $ = s => document.querySelector(s);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const buffers = new Map();
+  let manifest = null;
+
+  async function loadBuffer(p) {
+    const u = url(p);
+    if (buffers.has(u)) return buffers.get(u);
+    const r = await fetch(u);
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' — ' + u);
+    const buf = await ctx.decodeAudioData(await r.arrayBuffer());
+    buffers.set(u, buf);
+    return buf;
+  }
+  function fail(e) {
+    console.error(e);
+    const box = $('#err');
+    box.style.display = 'block';
+    box.textContent = 'Ошибка: ' + (e && e.message ? e.message : e) +
+      '\nОткрой страницу локальным сервером из корня проекта: cd "mow the lawn" && python3 -m http.server 8000 → http://localhost:8000/tasks/F4-sounds/listen.html';
+  }
+  const gainOf = id => {
+    const s = document.getElementById('sl-' + id);
+    return s ? parseFloat(s.value) : 1;
+  };
+
+  // ---------- проигрывание одного кандидата ----------
+  const players = new Map();   // id -> {src, gain, stopping}
+  function stopCand(id) {
+    const p = players.get(id);
+    if (p) { try { p.src.stop(); } catch (_) {} players.delete(id); }
+    const b = document.getElementById('btn-' + id); if (b) { b.textContent = 'Play'; b.classList.remove('on'); }
+  }
+  function stopAll() { for (const id of [...players.keys()]) stopCand(id); stopWalk(); stopMix(); }
+  async function playCand(c, loopOn) {
+    await ctx.resume();
+    stopCand(c.id);
+    try {
+      const buf = await loadBuffer(c.file);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      if (loopOn) { src.loop = true; src.loopStart = c.loop_start; src.loopEnd = c.loop_end; }
+      const g = ctx.createGain(); g.gain.value = 1.0;
+      src.connect(g).connect(ctx.destination);
+      src.onended = () => { if (players.get(c.id) && players.get(c.id).src === src) stopCand(c.id); };
+      src.start();
+      players.set(c.id, { src, gain: g });
+      const b = document.getElementById('btn-' + c.id); b.textContent = 'Stop'; b.classList.add('on');
+    } catch (e) { fail(e); }
+  }
+  const loopOn = id => { const c = document.getElementById('lp-' + id); return c ? c.checked : true; };
+  function toggleCand(c) {
+    if (players.has(c.id)) stopCand(c.id); else playCand(c, loopOn(c.id));
+  }
+
+  // ---------- шаги: «пройтись» ----------
+  let walkStop = null;
+  function stopWalk() { if (walkStop) { walkStop(); walkStop = null; } }
+  async function walk(cand, button) {
+    if (walkStop) { stopWalk(); return; }
+    try {
+      await ctx.resume();
+      const bufs = [];
+      for (const f of cand.files) bufs.push(await loadBuffer(f.path));
+      const t0 = ctx.currentTime + 0.12;
+      const srcs = [];
+      for (let i = 0; i < 20; i++) {
+        const b = bufs[Math.floor(Math.random() * bufs.length)];
+        const s = ctx.createBufferSource(); s.buffer = b;
+        const g = ctx.createGain(); g.gain.value = 0.95;
+        s.connect(g).connect(ctx.destination);
+        s.start(t0 + i * 0.55);
+        srcs.push(s);
+      }
+      button.classList.add('on'); button.textContent = 'Стоп';
+      walkStop = () => { srcs.forEach(s => { try { s.stop(); } catch (_) {} }); button.classList.remove('on'); button.textContent = 'Пройтись'; walkStop = null; };
+      srcs[srcs.length - 1].onended = () => { if (walkStop) { walkStop(); } };
+    } catch (e) { fail(e); }
+  }
+
+  // ---------- карточки слоёв ----------
+  function candRow(c, layer, key) {
+    const row = el('div', 'cand');
+    const tag = el('div', 'tag', c.id.replace(key + '_', '').toUpperCase());
+    tag.title = c.id;
+    row.appendChild(tag);
+    const meta = el('div', 'meta');
+    meta.appendChild(el('div', 'title', c.title));
+    const src = el('div', 'src');
+    src.textContent = `${c.author} · ${c.license}${c.preview_only ? ' · HQ-превью' : ''} · `;
+    const a = el('a', null, 'freesound ↗');
+    a.href = c.source_url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    src.appendChild(a);
+    meta.appendChild(src);
+    const info = el('div', 'small');
+    if (layer.kind === 'steps' || c.files) {
+      info.textContent = `${c.files.length} шагов · пик ${Math.max(...c.files.map(f => f.peak_db)).toFixed(1)} dBFS`;
+    } else {
+      info.textContent = `${c.duration.toFixed(1)} с · ${c.lufs} LUFS · пик ${c.peak_db} dB · стык ${c.seam_rms_diff_db} dB / ${c.seam_jump}`;
+      const badge = el('span', 'badge' + (c.seam_ok ? '' : ' warn'), c.seam_ok ? 'seam ok' : 'seam!');
+      badge.style.marginLeft = '6px'; info.appendChild(badge);
+    }
+    meta.appendChild(info);
+    row.appendChild(meta);
+
+    const ctl = el('div', 'ctl');
+    if (c.files) {
+      const b = el('button', null, 'Пройтись'); b.id = 'btn-' + c.id;
+      b.onclick = () => walk(c, b);
+      ctl.appendChild(b);
+    } else {
+      const b = el('button', null, 'Play'); b.id = 'btn-' + c.id;
+      b.onclick = () => toggleCand(c);
+      ctl.appendChild(b);
+      const lab = el('label', 'sw');
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'lp-' + c.id; cb.checked = true;
+      lab.appendChild(cb); lab.appendChild(document.createTextNode('петля'));
+      ctl.appendChild(lab);
+    }
+    row.appendChild(ctl);
+    return row;
+  }
+
+  function render(m) {
+    const layers = $('#layers');
+    const mixRows = $('#mixRows');
+    for (const [key, L] of Object.entries(m.layers)) {
+      const card = el('div', 'layer');
+      card.appendChild(el('h2', null, L.label));
+      const k = el('div', 'kind', L.kind === 'steps' ? 'отдельные шаги (не петля)' : `петля ${Math.round(L.target_lufs)} LUFS`);
+      card.appendChild(k);
+      for (const c of L.candidates) card.appendChild(candRow(c, L, key));
+      layers.appendChild(card);
+
+      const row = el('div', 'mixrow');
+      row.appendChild(el('div', 'lbl', L.label));
+      const radios = el('div', 'radios');
+      for (const c of L.candidates) {
+        const lab = el('label');
+        const r = document.createElement('input'); r.type = 'radio'; r.name = 'mix-' + key; r.value = c.id;
+        r.checked = c.id === L.candidates[0].id;
+        r.onchange = () => { mixSel[key] = c.id; };
+        lab.appendChild(r); lab.appendChild(document.createTextNode(c.id.replace(key + '_', '').toUpperCase()));
+        radios.appendChild(lab);
+      }
+      row.appendChild(radios);
+      const dv = el('div', 'val');
+      const sl = document.createElement('input'); sl.type = 'range'; sl.min = '0'; sl.max = '1.5'; sl.step = '0.05';
+      sl.id = 'sl-' + key; sl.value = String(m.mix.defaults[key] ?? 0.5);
+      sl.oninput = () => { dv.textContent = (+sl.value).toFixed(2); };
+      dv.textContent = (+sl.value).toFixed(2);
+      const wrap = el('div'); wrap.appendChild(sl); wrap.appendChild(dv);
+      row.appendChild(wrap);
+      mixRows.appendChild(row);
+    }
+  }
+
+  // ---------- микс ----------
+  const mixSel = {};
+  let mixNodes = [], mixTimers = [], mixEnd = 0, mixTick = null;
+  function stopMix() {
+    mixNodes.forEach(n => { try { n.stop(); } catch (_) {} });
+    mixNodes = [];
+    mixTimers.forEach(t => clearInterval(t)); mixTimers = [];
+    if (mixTick) { clearInterval(mixTick); mixTick = null; }
+    $('#mixTime').textContent = '';
+    $('#mixPlay').classList.remove('on');
+  }
+  async function playMix() {
+    stopMix();
+    await ctx.resume();
+    const sel = {};
+    for (const [key, L] of Object.entries(manifest.layers)) {
+      const id = mixSel[key] || L.candidates[0].id;
+      sel[key] = L.candidates.find(c => c.id === id) || L.candidates[0];
+    }
+    try {
+      // заранее декодируем всё нужное, чтобы старт был синхронным
+      const jobs = [];
+      for (const c of Object.values(sel)) {
+        if (c.files) { for (const f of c.files) jobs.push(loadBuffer(f.path)); }
+        else jobs.push(loadBuffer(c.file));
+      }
+      await Promise.all(jobs);
+      const t0 = ctx.currentTime + 0.25;
+      mixEnd = t0 + (manifest.mix.duration_s || 120);
+      for (const [key, c] of Object.entries(sel)) {
+        const g = ctx.createGain(); g.gain.value = gainOf(key);
+        g.connect(ctx.destination);
+        if (c.files) {
+          const bufs = c.files.map(f => buffers.get(url(f.path)));
+          const timer = setInterval(() => {
+            if (ctx.currentTime > mixEnd) { clearInterval(timer); return; }
+            const b = bufs[Math.floor(Math.random() * bufs.length)];
+            const s = ctx.createBufferSource(); s.buffer = b;
+            s.connect(g); s.start(); mixNodes.push(s);
+          }, 550);
+          mixTimers.push(timer);
+        } else {
+          const s = ctx.createBufferSource(); s.buffer = buffers.get(url(c.file));
+          s.loop = true; s.loopStart = c.loop_start; s.loopEnd = c.loop_end;
+          s.connect(g); s.start(t0); mixNodes.push(s);
+        }
+      }
+      $('#mixPlay').classList.add('on');
+      mixTick = setInterval(() => {
+        const left = Math.max(0, mixEnd - ctx.currentTime);
+        $('#mixTime').textContent = left > 0 ? 'осталось ' + Math.ceil(left) + ' с' : 'готово';
+        if (left <= 0) stopMix();
+      }, 250);
+    } catch (e) { fail(e); }
+  }
+
+  // ---------- копирование выбора ----------
+  async function copySel() {
+    const out = {};
+    for (const [key, L] of Object.entries(manifest.layers)) out[key] = mixSel[key] || L.candidates[0].id;
+    const txt = JSON.stringify(out);
+    try {
+      await navigator.clipboard.writeText(txt);
+    } catch (_) {
+      const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta);
+      ta.select(); document.execCommand('copy'); ta.remove();
+    }
+    $('#copyOut').textContent = txt;
+  }
+
+  document.addEventListener('click', e => { if (e.target.tagName === 'BUTTON') e.target.blur(); });
+  $('#mixPlay').onclick = playMix;
+  $('#mixStop').onclick = stopMix;
+  $('#copySel').onclick = copySel;
+
+  fetch('manifest.json').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status + ' manifest.json'); return r.json(); })
+    .then(m => { manifest = m; render(m); for (const L of Object.values(m.layers)) mixSel[L.candidates[0].layer] = L.candidates[0].id;
+                 window.__F4 = { manifest: m, players, buffers, playCand, stopAll, ctx }; })
+    .catch(fail);
+})();
+</script>
+</body>
+</html>

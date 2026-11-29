@@ -1,0 +1,881 @@
+{
+ "generated": "2026-11-29",
+ "note": "Кандидаты F4: freesound.org, только CC0. Обработка: моно 48 кГц, статический гейн до целевой громкости, OGG Vorbis q5. Все файлы — HQ-превью Freesound (128+ кбит/с mp3), потому что оригинал требует логина: preview_only=true.",
+ "base": "prototype/assets/sounds/candidates/",
+ "layers": {
+  "motor": {
+   "label": "Газонокосилка (ручная, бензин)",
+   "kind": "loop",
+   "target_lufs": -20,
+   "candidates": [
+    {
+     "id": "motor_a",
+     "layer": "motor",
+     "title": "Petrol lawnmower",
+     "author": "mudflea2",
+     "source_url": "https://freesound.org/people/mudflea2/sounds/703588/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 703588,
+     "description": "petrol lawnmower recorded on a zoom h2",
+     "source_sample_rate": "44.1 kHz",
+     "source_channels": "Stereo",
+     "file": "prototype/assets/sounds/candidates/motor/motor_a.ogg",
+     "duration": 30.0,
+     "loop_start": 0.25,
+     "loop_end": 30.25,
+     "lufs": -20.0,
+     "peak_db": -5.4,
+     "seam_rms_diff_db": 0.43,
+     "seam_jump": 0.0072,
+     "ogg_seam_rms_diff_db": 0.31,
+     "ogg_seam_jump": 0.0123,
+     "seam_ok": true
+    },
+    {
+     "id": "motor_b",
+     "layer": "motor",
+     "title": "lawnmower.wav",
+     "author": "PeteHaase",
+     "source_url": "https://freesound.org/people/PeteHaase/sounds/633952/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 633952,
+     "description": "push lawnmover already running going back and forth across a small backyard. Recorded with a TASCAM DR-07MKII",
+     "source_sample_rate": "48 kHz",
+     "source_channels": "Stereo",
+     "file": "prototype/assets/sounds/candidates/motor/motor_b.ogg",
+     "duration": 30.0,
+     "loop_start": 0.25,
+     "loop_end": 30.25,
+     "lufs": -20.1,
+     "peak_db": -6.1,
+     "seam_rms_diff_db": -0.76,
+     "seam_jump": 0.0091,
+     "ogg_seam_rms_diff_db": -0.71,
+     "ogg_seam_jump": 0.0008,
+     "seam_ok": true
+    },
+    {
+     "id": "motor_c",
+     "layer": "motor",
+     "title": "Lawn mower Honda HRB 475",
+     "author": "Breviceps",
+     "source_url": "https://freesound.org/people/Breviceps/sounds/761922/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 761922,
+     "description": "But I'm always happy about links to your work or comments :) - Breviceps",
+     "source_sample_rate": "48 kHz",
+     "source_channels": "Stereo",
+     "file": "prototype/assets/sounds/candidates/motor/motor_c.ogg",
+     "duration": 30.0,
+     "loop_start": 0.25,
+     "loop_end": 30.25,
+     "lufs": -20.1,
+     "peak_db": -0.1,
+     "seam_rms_diff_db": -0.63,
+     "seam_jump": 0.0003,
+     "ogg_seam_rms_diff_db": -0.3,
+     "ogg_seam_jump": 0.0007,
+     "seam_ok": true
+    }
+   ]
+  },
+  "cut": {
+   "label": "Срез травы (нож, без мотора)",
+   "kind": "loop",
+   "target_lufs": -20,
+   "candidates": [
+    {
+     "id": "cut_a",
+     "layer": "cut",
+     "title": "Mowing lawn w/ push reel mower",
+     "author": "jedspear",
+     "source_url": "https://freesound.org/people/jedspear/sounds/322919/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 322919,
+     "description": "Mowing my lawn with my Fiskars Stay Sharp push reel mower. No engine noise to worry about, just blades on the reel turning and cutting grass.",
+     "source_sample_rate": "48 kHz",
+     "source_channels": "Stereo",
+     "file": "prototype/assets/sounds/candidates/cut/cut_a.ogg",
+     "duration": 15.0,
+     "loop_start": 0.25,
+     "loop_end": 15.25,
+     "lufs": -20.4,
+     "peak_db": -2.7,
+     "seam_rms_diff_db": -0.49,
+     "seam_jump": 0.0095,
+     "ogg_seam_rms_diff_db": -0.3,
+     "ogg_seam_jump": 0.0071,
+     "seam_ok": true
+    },
+    {
+     "id": "cut_b",
+     "layer": "cut",
+     "title": "S09-09 Manual push lawn mower.wav",
+     "author": "craigsmith",
+     "source_url": "https://freesound.org/people/craigsmith/sounds/675540/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 675540,
+     "description": "These are high-quality copies of Hollywood original optical and mag effects from the 1930s through the '60s, transferred to full-track tape by USC Cinema. I have digitized them for preservation, but they have not all bee",
+     "source_sample_rate": "48 kHz",
+     "source_channels": "Mono",
+     "file": "prototype/assets/sounds/candidates/cut/cut_b.ogg",
+     "duration": 15.0,
+     "loop_start": 0.25,
+     "loop_end": 15.25,
+     "lufs": -20.5,
+     "peak_db": -5.6,
+     "seam_rms_diff_db": -0.05,
+     "seam_jump": 0.0012,
+     "ogg_seam_rms_diff_db": 0.15,
+     "ogg_seam_jump": 0.0027,
+     "seam_ok": true
+    },
+    {
+     "id": "cut_c",
+     "layer": "cut",
+     "title": "mowing with a scythe",
+     "author": "blukotek",
+     "source_url": "https://freesound.org/people/blukotek/sounds/251660/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 251660,
+     "description": "Cheers, Piotr Zaczek",
+     "source_sample_rate": "44.1 kHz",
+     "source_channels": "Stereo",
+     "file": "prototype/assets/sounds/candidates/cut/cut_c.ogg",
+     "duration": 15.0,
+     "loop_start": 0.25,
+     "loop_end": 15.25,
+     "lufs": -20.6,
+     "peak_db": 4.2,
+     "seam_rms_diff_db": 0.33,
+     "seam_jump": 0.0014,
+     "ogg_seam_rms_diff_db": 0.53,
+     "ogg_seam_jump": 0.0033,
+     "seam_ok": true
+    }
+   ]
+  },
+  "birds": {
+   "label": "Птицы пригорода",
+   "kind": "loop",
+   "target_lufs": -28,
+   "candidates": [
+    {
+     "id": "birds_a",
+     "layer": "birds",
+     "title": "Suburb Birds in the Afternoon (long version)",
+     "author": "PhilllChabbb",
+     "source_url": "https://freesound.org/people/PhilllChabbb/sounds/234379/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 234379,
+     "description": "suburb birds in the afternoon",
+     "source_sample_rate": "44.1 kHz",
+     "source_channels": "Stereo",
+     "file": "prototype/assets/sounds/candidates/birds/birds_a.ogg",
+     "duration": 90.0,
+     "loop_start": 0.25,
+     "loop_end": 90.25,
+     "lufs": -28.1,
+     "peak_db": 2.8,
+     "seam_rms_diff_db": 0.33,
+     "seam_jump": 0.0005,
+     "ogg_seam_rms_diff_db": 0.56,
+     "ogg_seam_jump": 0.0084,
+     "seam_ok": true
+    },
+    {
+     "id": "birds_b",
+     "layer": "birds",
+     "title": "Suburban Birds 03.wav",
+     "author": "exilesound666",
+     "source_url": "https://freesound.org/people/exilesound666/sounds/392045/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 392045,
+     "description": "suburban birds",
+     "source_sample_rate": "96 kHz",
+     "source_channels": "Stereo",
+     "file": "prototype/assets/sounds/candidates/birds/birds_b.ogg",
+     "duration": 90.0,
+     "loop_start": 0.25,
+     "loop_end": 90.25,
+     "lufs": -28.1,
+     "peak_db": -7.4,
+     "seam_rms_diff_db": -0.35,
+     "seam_jump": 0.0031,
+     "ogg_seam_rms_diff_db": -0.3,
+     "ogg_seam_jump": 0.002,
+     "seam_ok": true
+    },
+    {
+     "id": "birds_c",
+     "layer": "birds",
+     "title": "Garden Sunny Day.wav",
+     "author": "Modding",
+     "source_url": "https://freesound.org/people/Modding/sounds/574108/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 574108,
+     "description": "garden on a sunny day",
+     "source_sample_rate": "44.1 kHz",
+     "source_channels": "Stereo",
+     "file": "prototype/assets/sounds/candidates/birds/birds_c.ogg",
+     "duration": 69.91,
+     "loop_start": 0.25,
+     "loop_end": 70.16,
+     "lufs": -28.3,
+     "peak_db": 3.6,
+     "seam_rms_diff_db": -1.35,
+     "seam_jump": 0.0003,
+     "ogg_seam_rms_diff_db": -1.35,
+     "ogg_seam_jump": 0.0097,
+     "seam_ok": true
+    }
+   ]
+  },
+  "wind": {
+   "label": "Ветер в листве",
+   "kind": "loop",
+   "target_lufs": -28,
+   "candidates": [
+    {
+     "id": "wind_a",
+     "layer": "wind",
+     "title": "Wind in a tree, close to the foliage. (Anatolia-Turkey)",
+     "author": "felix.blume",
+     "source_url": "https://freesound.org/people/felix.blume/sounds/167434/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 167434,
+     "description": "http://www.felixblume.com/support",
+     "source_sample_rate": "48 kHz",
+     "source_channels": "Stereo",
+     "file": "prototype/assets/sounds/candidates/wind/wind_a.ogg",
+     "duration": 45.0,
+     "loop_start": 0.25,
+     "loop_end": 45.25,
+     "lufs": -28.1,
+     "peak_db": -4.3,
+     "seam_rms_diff_db": -0.37,
+     "seam_jump": 0.007,
+     "ogg_seam_rms_diff_db": -0.38,
+     "ogg_seam_jump": 0.0129,
+     "seam_ok": true
+    },
+    {
+     "id": "wind_b",
+     "layer": "wind",
+     "title": "Wind in summer forrest 2.WAV",
+     "author": "fi2lcallpeace",
+     "source_url": "https://freesound.org/people/fi2lcallpeace/sounds/729244/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 729244,
+     "description": "light wind in a summer forest",
+     "source_sample_rate": "48 kHz",
+     "source_channels": "Stereo",
+     "file": "prototype/assets/sounds/candidates/wind/wind_b.ogg",
+     "duration": 45.0,
+     "loop_start": 0.25,
+     "loop_end": 45.25,
+     "lufs": -28.1,
+     "peak_db": -3.8,
+     "seam_rms_diff_db": 0.48,
+     "seam_jump": 0.0007,
+     "ogg_seam_rms_diff_db": 0.49,
+     "ogg_seam_jump": 0.0032,
+     "seam_ok": true
+    },
+    {
+     "id": "wind_c",
+     "layer": "wind",
+     "title": "130914 Wind in pine trees, slow light, forest, pink noise Sarah's cottage ON",
+     "author": "TRP",
+     "source_url": "https://freesound.org/people/TRP/sounds/715696/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "mp3",
+     "preview_only": true,
+     "source_id": 715696,
+     "description": "wind in pine trees, slow light, forest",
+     "source_sample_rate": "48 kHz",
+     "source_channels": "Stereo",
+     "file": "prototype/assets/sounds/candidates/wind/wind_c.ogg",
+     "duration": 45.0,
+     "loop_start": 0.25,
+     "loop_end": 45.25,
+     "lufs": -28.2,
+     "peak_db": -12.9,
+     "seam_rms_diff_db": -0.43,
+     "seam_jump": 0.002,
+     "ogg_seam_rms_diff_db": -0.47,
+     "ogg_seam_jump": 0.0015,
+     "seam_ok": true
+    }
+   ]
+  },
+  "suburb": {
+   "label": "Дальний фон пригорода",
+   "kind": "loop",
+   "target_lufs": -28,
+   "candidates": [
+    {
+     "id": "suburb_a",
+     "layer": "suburb",
+     "title": "Suburban morning with dog bark and birdsong, Brisbane Australia",
+     "author": "Alex_hears_things",
+     "source_url": "https://freesound.org/people/Alex_hears_things/sounds/758868/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 758868,
+     "description": "suburban morning: dog barking far away, birdsong",
+     "source_sample_rate": "48 kHz",
+     "source_channels": "Mono",
+     "file": "prototype/assets/sounds/candidates/suburb/suburb_a.ogg",
+     "duration": 70.78,
+     "loop_start": 0.25,
+     "loop_end": 71.03,
+     "lufs": -27.9,
+     "peak_db": -0.2,
+     "seam_rms_diff_db": -0.76,
+     "seam_jump": 0.0012,
+     "ogg_seam_rms_diff_db": -0.02,
+     "ogg_seam_jump": 0.0009,
+     "seam_ok": true
+    },
+    {
+     "id": "suburb_b",
+     "layer": "suburb",
+     "title": "Blue collar suburb with birds, distant highway and trains",
+     "author": "flood-mix",
+     "source_url": "https://freesound.org/people/flood-mix/sounds/402812/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 402812,
+     "description": "blue collar suburb: birds, distant highway and trains",
+     "source_sample_rate": "48 kHz",
+     "source_channels": "Stereo",
+     "file": "prototype/assets/sounds/candidates/suburb/suburb_b.ogg",
+     "duration": 63.0,
+     "loop_start": 0.25,
+     "loop_end": 63.25,
+     "lufs": -28.2,
+     "peak_db": -12.2,
+     "seam_rms_diff_db": 0.92,
+     "seam_jump": 0.0015,
+     "ogg_seam_rms_diff_db": 1.03,
+     "ogg_seam_jump": 0.0019,
+     "seam_ok": true
+    },
+    {
+     "id": "suburb_c",
+     "layer": "suburb",
+     "title": "Suburban Morning Birds and Traffic",
+     "author": "CHallSmith",
+     "source_url": "https://freesound.org/people/CHallSmith/sounds/870561/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 870561,
+     "description": "suburban morning birds and traffic",
+     "source_sample_rate": "48 kHz",
+     "source_channels": "Mono",
+     "file": "prototype/assets/sounds/candidates/suburb/suburb_c.ogg",
+     "duration": 90.0,
+     "loop_start": 0.25,
+     "loop_end": 90.25,
+     "lufs": -28.4,
+     "peak_db": -7.8,
+     "seam_rms_diff_db": -0.68,
+     "seam_jump": 0.0087,
+     "ogg_seam_rms_diff_db": -0.46,
+     "ogg_seam_jump": 0.0059,
+     "seam_ok": true
+    }
+   ]
+  },
+  "steps_grass": {
+   "label": "Шаги по траве",
+   "kind": "steps",
+   "target_peak_db": -6,
+   "candidates": [
+    {
+     "id": "steps_grass_a",
+     "layer": "steps_grass",
+     "title": "Footsteps grass.wav",
+     "author": "myfreesoundaccount",
+     "source_url": "https://freesound.org/people/myfreesoundaccount/sounds/505833/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 505833,
+     "description": "Walking on grass",
+     "source_sample_rate": "48 kHz",
+     "source_channels": "Mono",
+     "files": [
+      {
+       "name": "step_01.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/a/step_01.ogg",
+       "duration": 0.4,
+       "peak_db": -6.0
+      },
+      {
+       "name": "step_02.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/a/step_02.ogg",
+       "duration": 0.4,
+       "peak_db": -6.2
+      },
+      {
+       "name": "step_03.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/a/step_03.ogg",
+       "duration": 0.4,
+       "peak_db": -6.1
+      },
+      {
+       "name": "step_04.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/a/step_04.ogg",
+       "duration": 0.4,
+       "peak_db": -6.5
+      },
+      {
+       "name": "step_05.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/a/step_05.ogg",
+       "duration": 0.4,
+       "peak_db": -6.5
+      },
+      {
+       "name": "step_06.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/a/step_06.ogg",
+       "duration": 0.4,
+       "peak_db": -6.3
+      },
+      {
+       "name": "step_07.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/a/step_07.ogg",
+       "duration": 0.4,
+       "peak_db": -6.8
+      }
+     ]
+    },
+    {
+     "id": "steps_grass_b",
+     "layer": "steps_grass",
+     "title": "Walking on grass.wav",
+     "author": "gabytoledosci",
+     "source_url": "https://freesound.org/people/gabytoledosci/sounds/398266/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 398266,
+     "description": "Short stroll on grass",
+     "source_sample_rate": "48 kHz",
+     "source_channels": "Stereo",
+     "files": [
+      {
+       "name": "step_01.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/b/step_01.ogg",
+       "duration": 0.4,
+       "peak_db": -5.7
+      },
+      {
+       "name": "step_02.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/b/step_02.ogg",
+       "duration": 0.4,
+       "peak_db": -5.9
+      },
+      {
+       "name": "step_03.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/b/step_03.ogg",
+       "duration": 0.4,
+       "peak_db": -5.9
+      },
+      {
+       "name": "step_04.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/b/step_04.ogg",
+       "duration": 0.4,
+       "peak_db": -5.9
+      },
+      {
+       "name": "step_05.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/b/step_05.ogg",
+       "duration": 0.4,
+       "peak_db": -5.9
+      },
+      {
+       "name": "step_06.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/b/step_06.ogg",
+       "duration": 0.4,
+       "peak_db": -5.9
+      },
+      {
+       "name": "step_07.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/b/step_07.ogg",
+       "duration": 0.4,
+       "peak_db": -5.9
+      },
+      {
+       "name": "step_08.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/b/step_08.ogg",
+       "duration": 0.4,
+       "peak_db": -6.0
+      },
+      {
+       "name": "step_09.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/b/step_09.ogg",
+       "duration": 0.4,
+       "peak_db": -5.9
+      },
+      {
+       "name": "step_10.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/b/step_10.ogg",
+       "duration": 0.4,
+       "peak_db": -6.0
+      }
+     ]
+    },
+    {
+     "id": "steps_grass_c",
+     "layer": "steps_grass",
+     "title": "Walking though grassy field (15cm high grass ish)",
+     "author": "Sadiquecat",
+     "source_url": "https://freesound.org/people/Sadiquecat/sounds/802068/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 802068,
+     "description": "PS: Id love to hear how you use this sound, feel free to link your creations or share how/why you listen to this :)",
+     "source_sample_rate": "48 kHz",
+     "source_channels": "Mono",
+     "files": [
+      {
+       "name": "step_01.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/c/step_01.ogg",
+       "duration": 0.4,
+       "peak_db": -6.1
+      },
+      {
+       "name": "step_02.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/c/step_02.ogg",
+       "duration": 0.4,
+       "peak_db": -6.2
+      },
+      {
+       "name": "step_03.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/c/step_03.ogg",
+       "duration": 0.4,
+       "peak_db": -4.8
+      },
+      {
+       "name": "step_04.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/c/step_04.ogg",
+       "duration": 0.4,
+       "peak_db": -6.1
+      },
+      {
+       "name": "step_05.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/c/step_05.ogg",
+       "duration": 0.4,
+       "peak_db": -6.1
+      },
+      {
+       "name": "step_06.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/c/step_06.ogg",
+       "duration": 0.4,
+       "peak_db": -5.9
+      },
+      {
+       "name": "step_07.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/c/step_07.ogg",
+       "duration": 0.4,
+       "peak_db": -6.0
+      },
+      {
+       "name": "step_08.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/c/step_08.ogg",
+       "duration": 0.4,
+       "peak_db": -6.0
+      },
+      {
+       "name": "step_09.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/c/step_09.ogg",
+       "duration": 0.4,
+       "peak_db": -5.7
+      },
+      {
+       "name": "step_10.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_grass/c/step_10.ogg",
+       "duration": 0.4,
+       "peak_db": -6.0
+      }
+     ]
+    }
+   ]
+  },
+  "steps_concrete": {
+   "label": "Шаги по бетону",
+   "kind": "steps",
+   "target_peak_db": -6,
+   "candidates": [
+    {
+     "id": "steps_concrete_a",
+     "layer": "steps_concrete",
+     "title": "concrete_10a_startassneakers_walk.wav",
+     "author": "sturmankin",
+     "source_url": "https://freesound.org/people/sturmankin/sounds/272263/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 272263,
+     "description": "Walking on concrete: low sneakers. Recorded with a ZOOM H2 in a basement of a house, normalized with Audacity.",
+     "source_sample_rate": "48 kHz",
+     "source_channels": "Mono",
+     "files": [
+      {
+       "name": "step_01.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/a/step_01.ogg",
+       "duration": 0.4,
+       "peak_db": -5.7
+      },
+      {
+       "name": "step_02.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/a/step_02.ogg",
+       "duration": 0.4,
+       "peak_db": -6.1
+      },
+      {
+       "name": "step_03.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/a/step_03.ogg",
+       "duration": 0.4,
+       "peak_db": -6.1
+      },
+      {
+       "name": "step_04.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/a/step_04.ogg",
+       "duration": 0.4,
+       "peak_db": -6.5
+      },
+      {
+       "name": "step_05.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/a/step_05.ogg",
+       "duration": 0.4,
+       "peak_db": -6.3
+      },
+      {
+       "name": "step_06.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/a/step_06.ogg",
+       "duration": 0.4,
+       "peak_db": -6.7
+      },
+      {
+       "name": "step_07.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/a/step_07.ogg",
+       "duration": 0.4,
+       "peak_db": -6.2
+      },
+      {
+       "name": "step_08.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/a/step_08.ogg",
+       "duration": 0.4,
+       "peak_db": -5.8
+      },
+      {
+       "name": "step_09.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/a/step_09.ogg",
+       "duration": 0.4,
+       "peak_db": -5.9
+      },
+      {
+       "name": "step_10.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/a/step_10.ogg",
+       "duration": 0.4,
+       "peak_db": -6.5
+      }
+     ]
+    },
+    {
+     "id": "steps_concrete_b",
+     "layer": "steps_concrete",
+     "title": "light footsteps on concrete walking.wav",
+     "author": "rsellick",
+     "source_url": "https://freesound.org/people/rsellick/sounds/545543/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "wav",
+     "preview_only": true,
+     "source_id": 545543,
+     "description": "Sounds of light footsteps on concrete",
+     "source_sample_rate": "44.1 kHz",
+     "source_channels": "Stereo",
+     "files": [
+      {
+       "name": "step_01.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/b/step_01.ogg",
+       "duration": 0.4,
+       "peak_db": -6.3
+      },
+      {
+       "name": "step_02.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/b/step_02.ogg",
+       "duration": 0.4,
+       "peak_db": -6.1
+      },
+      {
+       "name": "step_03.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/b/step_03.ogg",
+       "duration": 0.4,
+       "peak_db": -6.6
+      },
+      {
+       "name": "step_04.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/b/step_04.ogg",
+       "duration": 0.4,
+       "peak_db": -5.9
+      },
+      {
+       "name": "step_05.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/b/step_05.ogg",
+       "duration": 0.4,
+       "peak_db": -6.6
+      },
+      {
+       "name": "step_06.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/b/step_06.ogg",
+       "duration": 0.4,
+       "peak_db": -6.2
+      },
+      {
+       "name": "step_07.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/b/step_07.ogg",
+       "duration": 0.4,
+       "peak_db": -5.9
+      },
+      {
+       "name": "step_08.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/b/step_08.ogg",
+       "duration": 0.4,
+       "peak_db": -6.2
+      },
+      {
+       "name": "step_09.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/b/step_09.ogg",
+       "duration": 0.4,
+       "peak_db": -6.0
+      },
+      {
+       "name": "step_10.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/b/step_10.ogg",
+       "duration": 0.4,
+       "peak_db": -6.1
+      }
+     ]
+    },
+    {
+     "id": "steps_concrete_c",
+     "layer": "steps_concrete",
+     "title": "Footsteps on concrete",
+     "author": "florianreichelt",
+     "source_url": "https://freesound.org/people/florianreichelt/sounds/459964/",
+     "license": "CC0 1.0 Universal (Freesound)",
+     "original_format": "mp3",
+     "preview_only": true,
+     "source_id": 459964,
+     "description": "Keywords: Footsteps, concrete, feet, footsteps boot boots indoors indoor walking walk steps footstep foot foot step running foley snow run freeze stairs stairs gravel shoes",
+     "source_sample_rate": "44.1 kHz",
+     "source_channels": "Stereo",
+     "files": [
+      {
+       "name": "step_01.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/c/step_01.ogg",
+       "duration": 0.4,
+       "peak_db": -5.9
+      },
+      {
+       "name": "step_02.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/c/step_02.ogg",
+       "duration": 0.4,
+       "peak_db": -5.8
+      },
+      {
+       "name": "step_03.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/c/step_03.ogg",
+       "duration": 0.4,
+       "peak_db": -6.0
+      },
+      {
+       "name": "step_04.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/c/step_04.ogg",
+       "duration": 0.4,
+       "peak_db": -6.2
+      },
+      {
+       "name": "step_05.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/c/step_05.ogg",
+       "duration": 0.4,
+       "peak_db": -5.7
+      },
+      {
+       "name": "step_06.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/c/step_06.ogg",
+       "duration": 0.4,
+       "peak_db": -6.1
+      },
+      {
+       "name": "step_07.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/c/step_07.ogg",
+       "duration": 0.4,
+       "peak_db": -5.9
+      },
+      {
+       "name": "step_08.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/c/step_08.ogg",
+       "duration": 0.4,
+       "peak_db": -6.1
+      },
+      {
+       "name": "step_09.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/c/step_09.ogg",
+       "duration": 0.4,
+       "peak_db": -6.0
+      },
+      {
+       "name": "step_10.ogg",
+       "path": "prototype/assets/sounds/candidates/steps_concrete/c/step_10.ogg",
+       "duration": 0.343,
+       "peak_db": -6.0
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "mix": {
+  "duration_s": 120,
+  "defaults": {
+   "motor": 1.0,
+   "cut": 0.35,
+   "steps_grass": 0.5,
+   "steps_concrete": 0.5,
+   "birds": 0.6,
+   "wind": 0.4,
+   "suburb": 0.3
+  }
+ }
+}

@@ -3,6 +3,10 @@
 // three.js r170, ортографическая камера почти сверху.
 import * as THREE from 'three';
 import { mergeGeometries } from '../vendor/three/jsm/utils/BufferGeometryUtils.js';
+import PLOTS_V2 from './data/plots-v2.js';
+
+// отладочные клавиши (1/2/3 — переключение участков) только с ?debug в адресе
+const DEBUG = new URLSearchParams(location.search).has('debug');
 
 // GLSL/three ошибки рендера уходили только в console.error и терялись:
 // теперь они видны в window.__errs вместе с JS-ошибками
@@ -15,9 +19,12 @@ console.error = (...a) => {
 // ---------- константы мира ----------
 // Маска среза одна на все участки: фиксированный прямоугольник ±15×±10 м,
 // в него влезает самый большой газон (26×18). Меняется только SDF кромки в шейдере.
-const MASK_HX = 18, MASK_HZ = 16;
-const PPM = 64;                          // пикселей маски на метр
-const MASK_W = MASK_HX * 2 * PPM, MASK_H = MASK_HZ * 2 * PPM;
+// Маска среза — своя на каждый участок: прямоугольник вокруг газонов с запасом.
+// Плотность до 64 px/м, но не больше MASK_BUDGET пикселей (стадион получает ~20 px/м).
+const MASK_PPM_MAX = 64;
+const MASK_BUDGET = 4.5e6;
+const MASK_MARGIN = 1.6;                 // м вокруг газонов: нож и манекен не выходят за край маски
+const mask = { minX: -18, minZ: -16, maxZ: 16, sizeX: 36, sizeZ: 32, ppm: 64, W: 2304, H: 2048 };
 const TALL_H = 0.035;                    // высота травы, м
 const BLADE_W = 0.56;                    // ширина ножа, м
 // вынос ножа: передняя кромка отпечатка (BLADE_OFF + BLADE_W/2) должна оставаться
@@ -48,6 +55,8 @@ const GRASS_R = BLADE_REACH;
 const LAWN_DROP = 0.045;   // газон лежит ниже плитки — вырез в мощении
 // габариты: манекен в 1.02 м позади центра косилки, радиус фигуры 0.30 м
 const CHAR_BACK = 1.02, CHAR_R = 0.30;
+// калитка пригорода: створка открыта внутрь двора на этот угол
+const GATE_ANGLE = 70 * Math.PI / 180;
 
 // ---------- участки ----------
 // Три разных дома с участками. Пропорции — по типовым планировкам дачных
@@ -55,94 +64,45 @@ const CHAR_BACK = 1.02, CHAR_R = 0.30;
 // въезд — узкая подъездная дорожка 3.2–3.6 м от ворот к гаражу или площадке
 // у дома (не парковка с разметкой), за домом приватный газон.
 // Газоны — «побольше и поменьше» на каждом участке, деревья по краям.
+// D1a: три пригородных участка приходят данными из data/plots-v2.js.
+// fromV2 переводит их в формат, на котором живёт остальной код участка.
+function fromV2(v) {
+  return {
+    key: v.key,
+    name: v.name,
+    kind: 'suburb',
+    w: v.w,
+    d: v.d,
+    start: { ...v.start },
+    lines: { ...v.lines },
+    street: { ...v.street },
+    sidewalk: { ...v.sidewalk },
+    verge: { ...v.verge },
+    house: v.house ? { ...v.house } : null,
+    garages: (v.garages || []).map(ga => ({ ...ga })),
+    drive: v.drive ? { ...v.drive } : null,
+    walks: (v.walks || []).map(r => ({ ...r })),
+    lawns: (v.lawns || []).map(r => ({ x: r.x, z: r.z, w: r.w, d: r.d })),
+    beds: (v.beds || []).map(r => ({ ...r })),
+    trees: (v.trees || []).map(t => ({ ...t })),
+    bushes: (v.bushes || []).map(b => ({ ...b })),
+    holes: (v.holes || []).map(h => ({ ...h })),
+    mailbox: v.mailbox ? { ...v.mailbox } : null,
+    porch: v.porch ? { ...v.porch } : null,
+    front_fence: v.front_fence ? { ...v.front_fence } : null,
+    fence: v.fence ? { ...v.fence } : null,
+    menu_zones: (v.menu_zones || []).map(zn => ({ ...zn })),
+    neighbors: (v.neighbors || []).map(nb => ({ ...nb })),
+    // поля старого формата: новые участки их не используют
+    gravel: [], patio: null, apron: null, gate: null, path: null,
+    bbq: null, table: null, bench: null, ghosts: [], ghostTrees: [],
+  };
+}
+const V2 = key => PLOTS_V2.find(p => p.key === key);
 const PLOTS = [
-  {
-    key: '1', name: 'Big house', kind: 'estate', w: 35, d: 27,
-    start: { x: -12.0, z: 7.0, heading: Math.PI / 2 },
-    house: { x: -6.5, z: -8.2, w: 12, d: 8, h: 3.2, roofH: 2.2 },
-    garages: [
-      { x: 1.6, z: -9.1, w: 4.2, d: 6.2, h: 2.5, roofH: 0.9 },   // пристроен к дому
-      { x: 5.8, z: -9.1, w: 4.2, d: 6.2, h: 2.5, roofH: 0.9 },
-    ],
-    drive: { x: 8.4, z: 5.7, w: 4.4, d: 19.4 },
-    apron: { x: 3.7, z: -5.0, w: 9.6, d: 2.2 },
-    gate: { x0: 6.2, x1: 10.6 },
-    lawns: [
-      { x: -6.25, z: 5.2, w: 20.5, d: 15.6 },   // единственный газон: от дома до забора со стороны улицы
-    ],
-    gravel: [{ x: -6.25, z: -3.6, w: 20.0, d: 1.2 }, { x: 13.9, z: -8.9, w: 5.8, d: 7.4 },
-             { x: -15.0, z: -8.6, w: 4.2, d: 7.0 }, { x: 13.7, z: 0.7, w: 5.4, d: 6.6 }],
-    patio: { x: 13.7, z: 8.9, w: 5.8, d: 7.8 },
-    bbq: { x: 14.9, z: 6.4 },
-    table: { x: 12.6, z: 7.6 },
-    bench: { x: 12.4, z: 10.9, yaw: Math.PI },
-    trees: [[-16.2, -12.6], [11.0, -12.7], [16.2, 12.4], [-16.6, -6.5]],
-    bushes: [[-14.0, -3.4], [-9.0, -3.4], [2.0, -3.4],
-             [15.5, -6.2], [11.2, -6.4], [13.2, -12.0], [-15.0, -11.6], [-15.2, -5.4],
-             [12.2, -0.4], [15.6, 2.4]],
-    ghosts: [
-      { x: -26, z: -19, w: 9, d: 7, h: 3.2, roofH: 2.0 },
-      { x: -27, z: 1, w: 7, d: 6, h: 2.9, roofH: 1.7 },
-      { x: 26, z: -17, w: 8, d: 7, h: 3.1, roofH: 1.9 },
-      { x: 25, z: 5, w: 7, d: 6, h: 2.8, roofH: 1.7 },
-      { x: 2, z: 24, w: 8, d: 7, h: 3.0, roofH: 1.9 },
-    ],
-    ghostTrees: [[-22, -8], [-21, 8], [21, -6], [21, 12], [-10, 22], [14, 22]],
-  },
-  {
-    key: '2', name: 'Medium house', kind: 'estate', w: 26, d: 22,
-    start: { x: -8.0, z: 4.5, heading: Math.PI / 2 },
-    house: { x: -4.5, z: -6.0, w: 10, d: 8, h: 5.8, roofH: 1.9, floors: 2 },
-    garages: [{ x: 2.7, z: -7.0, w: 4.4, d: 6.0, h: 2.6, roofH: 0.9 }],   // пристроен к дому
-    drive: { x: 2.7, z: 4.9, w: 4.0, d: 17.8 },
-    gate: { x0: 0.7, x1: 4.7 },
-    lawns: [
-      { x: -6.4, z: 4.97, w: 10.8, d: 10.85 },  // единственный газон: от дома до забора
-    ],
-    gravel: [{ x: -5.9, z: -1.35, w: 11.5, d: 1.1 }, { x: 9.7, z: 2.0, w: 5.4, d: 6.0 }],
-    patio: { x: 9.5, z: -6.5, w: 5.8, d: 7.0 },
-    bbq: { x: 11.2, z: -4.6 },
-    table: { x: 8.4, z: -4.6 },
-    bench: { x: 8.2, z: -8.6, yaw: 0 },
-    trees: [[-12.2, -9.4], [12.2, -9.6], [-12.75, 6.0], [12.2, 9.4], [-12.75, 0.5]],
-    bushes: [[-10.5, -1.3], [-2.0, -1.3], [6.4, 8.6], [-12.5, 5.0], [12.2, -2.0], [8.6, 0.4], [11.8, 4.4]],
-    ghosts: [
-      { x: -21, z: -15, w: 8, d: 7, h: 3.0, roofH: 1.9 },
-      { x: -21, z: 4, w: 7, d: 6, h: 2.8, roofH: 1.7 },
-      { x: 21, z: -13, w: 8, d: 7, h: 3.1, roofH: 1.9 },
-      { x: 20, z: 7, w: 7, d: 6, h: 2.9, roofH: 1.7 },
-      { x: 0, z: 19, w: 8, d: 7, h: 3.0, roofH: 1.9 },
-    ],
-    ghostTrees: [[-18, -4], [-17, 10], [17, -3], [17, 11], [-8, 17], [10, 17]],
-  },
-  {
-    key: '3', name: 'Small house', kind: 'estate', w: 20, d: 16,
-    start: { x: 2.6, z: 4.3, heading: Math.PI / 2 },
-    house: { x: -1.8, z: -3.8, w: 8, d: 6.4, h: 2.8, roofH: 1.8 },
-    garages: [],
-    drive: null,                                 // вместо драйвея — дорожка к крыльцу
-    gate: { x0: -2.6, x1: -1.0 },
-    lawns: [
-      { x: 4.4, z: 4.42, w: 10.0, d: 5.95 },     // единственный газон: от дома до забора
-    ],
-    gravel: [{ x: -3.6, z: 0.2, w: 11.6, d: 1.6 }, { x: -6.2, z: 4.1, w: 6.4, d: 5.4 }],
-    patio: { x: 6.4, z: -4.6, w: 6.0, d: 6.0 },
-    bbq: { x: 8.2, z: -2.8 },
-    table: { x: 5.4, z: -2.8 },
-    bench: { x: 5.2, z: -6.6, yaw: 0 },
-    porch: { x: -1.8, z: 0.05 },
-    path: { x: -1.8, z: 5.7, w: 1.6, d: 9.4 },  // бетонная дорожка от калитки к крыльцу
-    trees: [[-8.8, -6.8], [-8.8, 7.5], [8.8, 0.2]],
-    bushes: [[-7.2, 0.2], [1.6, 0.2], [-8.8, -1.6], [9.0, -7.0], [-7.9, 2.9], [-4.6, 5.9]],
-    ghosts: [
-      { x: -16, z: -11, w: 7, d: 6, h: 2.9, roofH: 1.8 },
-      { x: 16, z: -9, w: 7, d: 6, h: 3.0, roofH: 1.8 },
-      { x: -15, z: 5, w: 7, d: 6, h: 2.8, roofH: 1.7 },
-      { x: 15, z: 7, w: 7, d: 6, h: 2.9, roofH: 1.7 },
-      { x: 0, z: 15, w: 7, d: 6, h: 2.9, roofH: 1.8 },
-    ],
-    ghostTrees: [[-13, -3], [13, -2], [-12, 9], [12, 12], [-5, 13], [6, 13]],
-  },
+  fromV2(V2('big')),      // 0 — Big house
+  fromV2(V2('medium')),   // 1 — Medium house
+  fromV2(V2('small')),    // 2 — Small house
   {
     key: '4', name: 'Stadium', kind: 'stadium', w: 40, d: 28,
     start: { x: 0, z: 6.4, heading: Math.PI / 2 },
@@ -184,6 +144,20 @@ function applyPlotMetrics() {
     cx: LAWN_W / 2 - 0.55 - CHAR_R, cz: LAWN_D / 2 - 0.55 - CHAR_R,   // и манекен позади
   } : null;
   OBSTACLES = [];
+  if (plot.kind === 'suburb') {
+    // пригород: периметр участка и посадки — препятствия, пределы езды свои
+    BOUNDS = null;
+    addSuburbObstacles();
+    MOW_HX = LAWN_W / 2 - BORDER; MOW_HZ = LAWN_D / 2 - BORDER;
+    CTR_HX = MOW_HX - BLADE_REACH; CTR_HZ = MOW_HZ - BLADE_REACH;
+    BLADE_CTR_HX = MOW_HX - BLADE_W / 2; BLADE_CTR_HZ = MOW_HZ - BLADE_W / 2;
+    CHAR_CTR_HX = LAWN_W / 2 + YARD_PAD - 0.03 - CHAR_R;
+    CHAR_CTR_HZ = LAWN_D / 2 + YARD_PAD - 0.03 - CHAR_R;
+    FX = LAWN_W / 2;          // плоскость бокового забора
+    FZ = LAWN_D / 2;          // плоскость заднего забора
+    YARD_W = LAWN_W; YARD_D = LAWN_D;
+    return;
+  }
   if (plot.house) OBSTACLES.push({ ...plot.house, pad: 1.15 });
   for (const ga of (plot.garages || [])) OBSTACLES.push({ ...ga, pad: 0.85 });
   if (plot.bbq) OBSTACLES.push({ ...plot.bbq, w: 0.9, d: 0.8, pad: 0.5 });
@@ -217,6 +191,82 @@ function applyPlotMetrics() {
   YARD_D = estate ? LAWN_D : LAWN_D + 2 * YARD_PAD;
 }
 applyPlotMetrics();
+
+// ---------- заборы и препятствия пригорода ----------
+// Отрезки забора в мировых координатах: штакетник по фасаду и бокам, глухой
+// деревянный — за домом. Проёмы калиток уже вычтены, открытые створки отдельно.
+function suburbFences() {
+  const P = plot, L = P.lines, ff = P.front_fence;
+  const gates = [], picket = [], wood = [];
+  if (ff) {
+    let spans = [[ff.from_x, ff.to_x]];
+    for (const gt of (ff.gates || [])) {
+      const a = gt.x - gt.w / 2, b = gt.x + gt.w / 2;
+      gates.push({ x0: a, x1: b, z: ff.z, open: !!gt.open });
+      spans = spans.flatMap(([a0, b0]) => {
+        if (b <= a0 || a >= b0) return [[a0, b0]];
+        const out = [];
+        if (a > a0) out.push([a0, a]);
+        if (b < b0) out.push([b, b0]);
+        return out;
+      });
+    }
+    for (const [a, b] of spans) picket.push({ x0: a, z0: ff.z, x1: b, z1: ff.z });
+  }
+  for (const sx of [-P.w / 2, P.w / 2]) {
+    picket.push({ x0: sx, z0: L.property, x1: sx, z1: L.house_front });
+    wood.push({ x0: sx, z0: L.house_front, x1: sx, z1: -P.d / 2 });
+  }
+  wood.push({ x0: -P.w / 2, z0: -P.d / 2, x1: P.w / 2, z1: -P.d / 2 });
+  // открытые створки: повёрнуты внутрь двора
+  const leaves = gates.filter(gt => gt.open).map(gt => ({
+    x0: gt.x0, z0: gt.z,
+    x1: gt.x0 + Math.cos(GATE_ANGLE) * (gt.x1 - gt.x0),
+    z1: gt.z - Math.sin(GATE_ANGLE) * (gt.x1 - gt.x0),
+  }));
+  return { picket, wood, gates, leaves };
+}
+
+// препятствия: дом, три стены гаража, веранда/крыльцо, стволы, кусты, ящик, заборы
+function addSuburbObstacles() {
+  const P = plot, L = P.lines;
+  if (P.house) OBSTACLES.push({ x: P.house.x, z: P.house.z, w: P.house.w, d: P.house.d, pad: 0.35 });
+  for (const ga of (P.garages || [])) {
+    const t = ga.wall || 0.2;
+    OBSTACLES.push({ x: ga.x, z: ga.z - ga.d / 2 + t / 2, w: ga.w, d: t, pad: 0 });   // задняя стена
+    OBSTACLES.push({ x: ga.x - ga.w / 2 + t / 2, z: ga.z, w: t, d: ga.d, pad: 0 });   // левая
+    OBSTACLES.push({ x: ga.x + ga.w / 2 - t / 2, z: ga.z, w: t, d: ga.d, pad: 0 });   // правая
+  }
+  if (P.porch) {
+    // веранда — препятствие целиком; у крыльца-стопа достаточно самого настила
+    OBSTACLES.push({ x: P.porch.x, z: P.porch.z, w: P.porch.w, d: P.porch.d,
+      pad: P.porch.covered ? 0.25 : 0.1 });
+  }
+  for (const t of (P.trees || [])) {
+    OBSTACLES.push({ circle: true, x: t.x, z: t.z, r: t.trunk + 0.3, pad: 0 });
+  }
+  for (const b of (P.bushes || [])) {
+    OBSTACLES.push({ circle: true, x: b.x, z: b.z, r: b.r, pad: 0 });
+  }
+  if (P.mailbox) OBSTACLES.push({ x: P.mailbox.x, z: P.mailbox.z, w: 0.4, d: 0.3, pad: 0.2 });
+  const F = suburbFences();
+  for (const s of F.picket) {
+    OBSTACLES.push({ x: (s.x0 + s.x1) / 2, z: (s.z0 + s.z1) / 2,
+      w: Math.max(0.15, Math.abs(s.x1 - s.x0)), d: Math.max(0.15, Math.abs(s.z1 - s.z0)), pad: 0.2 });
+  }
+  for (const s of F.wood) {
+    OBSTACLES.push({ x: (s.x0 + s.x1) / 2, z: (s.z0 + s.z1) / 2,
+      w: Math.max(0.15, Math.abs(s.x1 - s.x0)), d: Math.max(0.15, Math.abs(s.z1 - s.z0)), pad: 0.1 });
+  }
+}
+
+// зона меню пригорода: зашёл в прямоугольник — зовём меню участка
+function menuZoneAt(x, z) {
+  for (const zn of (plot.menu_zones || [])) {
+    if (Math.abs(x - zn.x) <= zn.w / 2 && Math.abs(z - zn.z) <= zn.d / 2) return zn;
+  }
+  return null;
+}
 
 // солнце: единый фиксированный источник, ~48° над горизонтом → тень ≈ рост,
 // уходит вбок (-x, +z), в силуэте читаются голова, плечи и наклон к ручке
@@ -264,7 +314,7 @@ scene.add(sunLight);
 
 // ---------- маска скошенной площади ----------
 const maskCanvas = document.createElement('canvas');
-maskCanvas.width = MASK_W; maskCanvas.height = MASK_H;
+maskCanvas.width = mask.W; maskCanvas.height = mask.H;
 const mctx = maskCanvas.getContext('2d', { willReadFrequently: true });
 const maskTex = new THREE.CanvasTexture(maskCanvas);
 maskTex.minFilter = THREE.LinearFilter;
@@ -272,12 +322,77 @@ maskTex.magFilter = THREE.LinearFilter;
 maskTex.generateMipmaps = false;
 maskTex.wrapS = maskTex.wrapT = THREE.ClampToEdgeWrapping;
 
-function worldToMask(x, z) { return [(x + MASK_HX) * PPM, (z + MASK_HZ) * PPM]; }
+function worldToMask(x, z) { return [(x - mask.minX) * mask.ppm, (z - mask.minZ) * mask.ppm]; }
+
+// Частичная заливка маски в видеокарту: штамп помечает грязный прямоугольник,
+// перед рендером уходит только он (texSubImage2D), а не вся маска каждый кадр.
+let maskDirty = null;            // [x0, y0, x1, y1] в пикселях canvas
+let maskFull = true;             // ждёт полной заливки (three сделает её сам по needsUpdate)
+function maskFullUpload() { maskFull = true; maskDirty = null; maskTex.needsUpdate = true; }
+function markMaskDirty(x0, y0, x1, y1) {
+  if (!maskDirty) maskDirty = [x0, y0, x1, y1];
+  else {
+    maskDirty[0] = Math.min(maskDirty[0], x0); maskDirty[1] = Math.min(maskDirty[1], y0);
+    maskDirty[2] = Math.max(maskDirty[2], x1); maskDirty[3] = Math.max(maskDirty[3], y1);
+  }
+}
+function flushMask() {
+  if (maskFull) {
+    // полная заливка идёт внутри renderer.render (по needsUpdate) и заберёт всё грязное;
+    // когда three её уже сделал — дальше заливаем только изменённые куски
+    const tp0 = renderer.properties.get(maskTex);
+    if (!(tp0.__webglTexture && tp0.__version === maskTex.version)) { maskDirty = null; return; }
+    maskFull = false;
+  }
+  if (!maskDirty) return;
+  const x = Math.max(0, Math.floor(maskDirty[0])), y = Math.max(0, Math.floor(maskDirty[1]));
+  const w = Math.min(mask.W, Math.ceil(maskDirty[2])) - x, h = Math.min(mask.H, Math.ceil(maskDirty[3])) - y;
+  maskDirty = null;
+  if (w <= 0 || h <= 0) return;
+  const tp = renderer.properties.get(maskTex);
+  if (!tp.__webglTexture) { maskFullUpload(); return; }
+  const gl = renderer.getContext();
+  const img = mctx.getImageData(x, y, w, h);
+  renderer.state.bindTexture(gl.TEXTURE_2D, tp.__webglTexture);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);          // как у CanvasTexture (flipY)
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, x, mask.H - (y + h), gl.RGBA, gl.UNSIGNED_BYTE, img);
+}
+
+// Прямоугольник маски под газоны участка; сетка выровнена на 1/ppm от мирового нуля,
+// поэтому пиксели маски совпадают с прежней общей маской (та же выборка травы).
+function configureMask(P) {
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (const L of P.lawns) {
+    x0 = Math.min(x0, L.x - L.w / 2); x1 = Math.max(x1, L.x + L.w / 2);
+    z0 = Math.min(z0, L.z - L.d / 2); z1 = Math.max(z1, L.z + L.d / 2);
+  }
+  x0 -= MASK_MARGIN; z0 -= MASK_MARGIN; x1 += MASK_MARGIN; z1 += MASK_MARGIN;
+  const ppm = Math.max(8, Math.min(MASK_PPM_MAX, Math.floor(Math.sqrt(MASK_BUDGET / ((x1 - x0) * (z1 - z0))))));
+  const minX = Math.floor(x0 * ppm) / ppm, minZ = Math.floor(z0 * ppm) / ppm;
+  const W = Math.ceil((x1 - minX) * ppm), H = Math.ceil((z1 - minZ) * ppm);
+  Object.assign(mask, { minX, minZ, ppm, W, H, sizeX: W / ppm, sizeZ: H / ppm, maxZ: minZ + H / ppm });
+  if (maskCanvas.width !== W || maskCanvas.height !== H) {
+    maskCanvas.width = W; maskCanvas.height = H;          // сбрасывает и контекст
+    maskTex.dispose();                                    // новый размер — новое хранилище текстуры
+  }
+  // край маски в 2 px не штампуем: за пределами маски шейдер растягивает краевой пиксель
+  mctx.restore(); mctx.save();
+  mctx.beginPath(); mctx.rect(2, 2, W - 4, H - 4); mctx.clip();
+  if (typeof groundUniforms !== 'undefined') {
+    groundUniforms.uMaskRect.value.set(mask.minX, mask.maxZ, mask.sizeX, mask.sizeZ);
+    groundUniforms.uMaskTexel.value.set(1 / W, 1 / H);
+    const old = groundUniforms.uWildflowers.value;
+    groundUniforms.uWildflowers.value = makeWildflowerTexture();
+    if (old) old.dispose();
+  }
+}
 
 function makeWildflowerTexture() {
   const canvas = document.createElement('canvas');
-  canvas.width = MASK_W;
-  canvas.height = MASK_H;
+  canvas.width = mask.W;
+  canvas.height = mask.H;
   const ctx = canvas.getContext('2d');
 
   // Один и тот же разброс при загрузке и после сброса газона.
@@ -287,9 +402,11 @@ function makeWildflowerTexture() {
     return seed / 4294967296;
   };
   const groups = [];
-  for (let attempt = 0; attempt < 110 && groups.length < 32; attempt++) {
-    const x = (random() - 0.5) * (MASK_HX * 2 - 1.6);
-    const z = (random() - 0.5) * (MASK_HZ * 2 - 1.6);
+  // плотность как у прежней общей маски 36×32 м: 32 группы на 1152 м²
+  const maxGroups = Math.max(4, Math.round(mask.sizeX * mask.sizeZ * 32 / 1152));
+  for (let attempt = 0; attempt < maxGroups * 3.5 && groups.length < maxGroups; attempt++) {
+    const x = mask.minX + 0.8 + random() * (mask.sizeX - 1.6);
+    const z = mask.minZ + 0.8 + random() * (mask.sizeZ - 1.6);
     if (groups.some(([gx, gz]) => Math.hypot(x - gx, z - gz) < 1.8)) continue;
     groups.push([x, z]);
 
@@ -298,11 +415,14 @@ function makeWildflowerTexture() {
     for (let i = 0; i < count; i++) {
       const angle = random() * Math.PI * 2;
       const spread = Math.sqrt(random()) * 0.34;
-      const [px, py] = worldToMask(x + Math.cos(angle) * spread, z + Math.sin(angle) * spread);
+      let [px, py] = worldToMask(x + Math.cos(angle) * spread, z + Math.sin(angle) * spread);
+      // цветы рисовались в пикселях маски 64 px/м — при другой плотности масштабируем
+      const k = mask.ppm / 64;
       const size = 0.73 + random() * 0.52;
       const lean = (random() - 0.5) * 4.5;
       const stem = 4 + random() * 3;
 
+      ctx.save(); ctx.translate(px, py); ctx.scale(k, k); ctx.translate(-px, -py);
       ctx.strokeStyle = '#68852d';
       ctx.lineWidth = 1.05 * size;
       ctx.lineCap = 'round';
@@ -328,6 +448,7 @@ function makeWildflowerTexture() {
       ctx.beginPath();
       ctx.arc(px, py, 0.85 * size, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
     }
   }
   const texture = new THREE.CanvasTexture(canvas);
@@ -337,8 +458,8 @@ function makeWildflowerTexture() {
 
 function clearMask() {
   mctx.fillStyle = '#000';
-  mctx.fillRect(0, 0, MASK_W, MASK_H);
-  maskTex.needsUpdate = true;
+  mctx.fillRect(0, 0, mask.W, mask.H);
+  maskFullUpload();
 }
 let lastStamp = null;
 function stampBlade(x0, z0, x1, z1) {
@@ -346,14 +467,43 @@ function stampBlade(x0, z0, x1, z1) {
   const [a, b] = worldToMask(x0, z0);
   const [c, d] = worldToMask(x1, z1);
   mctx.strokeStyle = '#fff';
-  mctx.lineWidth = BLADE_W * PPM;
+  const lw = BLADE_W * mask.ppm;
+  mctx.lineWidth = lw;
   mctx.lineCap = 'round';
   mctx.lineJoin = 'round';
   mctx.beginPath();
   mctx.moveTo(a, b);
   mctx.lineTo(c, d);
   mctx.stroke();
-  maskTex.needsUpdate = true;
+  const r = lw / 2 + 2;
+  markMaskDirty(Math.min(a, c) - r, Math.min(b, d) - r, Math.max(a, c) + r, Math.max(b, d) + r);
+}
+
+// Скошенное по участкам: маска одна, поэтому при смене участка сохраняем
+// только прямоугольник вокруг его газонов и возвращаем обратно.
+const savedMasks = new Map();   // plotIndex → { canvas, x, y }
+let plotApplied = false;        // первый applyPlot при загрузке страницы сохранять нечего
+
+function saveMask(i) {
+  // маска своя у каждого участка — сохраняем её целиком вместе с геометрией
+  const canvas = document.createElement('canvas');
+  canvas.width = mask.W; canvas.height = mask.H;
+  canvas.getContext('2d').drawImage(maskCanvas, 0, 0);
+  savedMasks.set(i, { canvas, minX: mask.minX, minZ: mask.minZ, ppm: mask.ppm });
+}
+
+function restoreMask(i) {
+  const saved = savedMasks.get(i);
+  if (!saved) return;
+  if (saved.ppm === mask.ppm && saved.minX === mask.minX && saved.minZ === mask.minZ) {
+    mctx.drawImage(saved.canvas, 0, 0);
+  } else {
+    // геометрия маски поменялась (не должно случаться) — переносим в мировых координатах
+    const k = mask.ppm / saved.ppm;
+    mctx.drawImage(saved.canvas, (saved.minX - mask.minX) * mask.ppm, (saved.minZ - mask.minZ) * mask.ppm,
+      saved.canvas.width * k, saved.canvas.height * k);
+  }
+  maskFullUpload();
 }
 
 // ---------- шейдер газона ----------
@@ -380,6 +530,8 @@ const shadowMat4 = new THREE.Matrix4()
 
 const groundUniforms = {
   uMask: { value: maskTex },
+  uMaskRect: { value: new THREE.Vector4(mask.minX, mask.maxZ, mask.sizeX, mask.sizeZ) },  // minX, maxZ, размер
+  uMaskTexel: { value: new THREE.Vector2(1 / mask.W, 1 / mask.H) },
   uWildflowers: { value: makeWildflowerTexture() },
   uTallH: { value: TALL_H },
   uLawn: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
@@ -397,6 +549,8 @@ const groundMat = new THREE.ShaderMaterial({
   uniforms: groundUniforms,
   vertexShader: /* glsl */`
     uniform sampler2D uMask;
+    uniform vec4 uMaskRect;
+    uniform vec2 uMaskTexel;
     uniform float uTallH;
     uniform vec4 uLawn[4];
     uniform int uLawnCount;
@@ -419,9 +573,8 @@ const groundMat = new THREE.ShaderMaterial({
       vec4 wp = modelMatrix * vec4(position, 1.0);
       // маска среза одна на все участки: uv считается от мировой позиции,
       // поэтому плоскость участка может быть любого размера
-      vUv = vec2((wp.x + ${MASK_HX.toFixed(3)}) / ${(2 * MASK_HX).toFixed(3)},
-                 (${MASK_HZ.toFixed(3)} - wp.z) / ${(2 * MASK_HZ).toFixed(3)});
-      vec2 tx = vec2(${(1 / MASK_W).toFixed(8)}, ${(1 / MASK_H).toFixed(8)});
+      vUv = vec2((wp.x - uMaskRect.x) / uMaskRect.z, (uMaskRect.y - wp.z) / uMaskRect.w);
+      vec2 tx = uMaskTexel;
       vec2 muv = clamp(vUv, 0.0, 1.0);
       float m = texture2D(uMask, muv).r * 0.36;
       m += texture2D(uMask, muv + vec2(tx.x * 2.0, 0.0)).r * 0.16;
@@ -438,6 +591,8 @@ const groundMat = new THREE.ShaderMaterial({
     }`,
   fragmentShader: /* glsl */`
     uniform sampler2D uMask;
+    uniform vec4 uMaskRect;
+    uniform vec2 uMaskTexel;
     uniform sampler2D uWildflowers;
     uniform sampler2D uShadow;
     uniform mat4 uShadowMat;
@@ -482,7 +637,7 @@ const groundMat = new THREE.ShaderMaterial({
       return mix(density * 0.40, stipple, resolved) * density;
     }
     float maskAt(vec2 uv) {
-      vec2 tx = vec2(${(1 / MASK_W).toFixed(8)}, ${(1 / MASK_H).toFixed(8)});
+      vec2 tx = uMaskTexel;
       float s = texture2D(uMask, uv).r * 0.4;
       s += texture2D(uMask, uv + vec2(tx.x, 0.0)).r * 0.15;
       s += texture2D(uMask, uv - vec2(tx.x, 0.0)).r * 0.15;
@@ -499,7 +654,7 @@ const groundMat = new THREE.ShaderMaterial({
       // Дальний край: под травинкой, по направлению к камере, должен быть покос.
       // UV земли переворачивает Z, поэтому шаг в её осях имеет обратный знак по V.
       vec2 down = uGroundTowardCamera * uGrassPixelWorld;
-      vec2 downUv = down / vec2(${(2 * MASK_HX).toFixed(3)}, ${(-2 * MASK_HZ).toFixed(3)});
+      vec2 downUv = down / vec2(uMaskRect.z, -uMaskRect.w);
       float bottom = 4.5;
       vec2 below = uv + downUv * bottom;
       if (any(lessThan(below, vec2(0.0))) || any(greaterThan(below, vec2(1.0)))) return 0.0;
@@ -1333,6 +1488,13 @@ function resolveObstaclesChar() {
   const cx = state.x - Math.sin(state.heading) * CHAR_BACK;
   const cz = state.z - Math.cos(state.heading) * CHAR_BACK;
   for (const o of OBSTACLES) {
+    if (o.circle) {
+      const dx = state.x - o.x, dz = state.z - o.z;
+      const d = Math.hypot(dx, dz) || 1e-6;
+      const need = o.r + (o.pad || 0);
+      if (d < need) { state.x = o.x + dx / d * need; state.z = o.z + dz / d * need; }
+      continue;
+    }
     const pad = o.pad ?? 1.0;
     const ex = o.w / 2 + pad * 0.6 + CHAR_R, ez = o.d / 2 + pad * 0.6 + CHAR_R;
     const dx = cx - o.x, dz = cz - o.z;
@@ -1346,6 +1508,13 @@ function resolveObstaclesChar() {
 
 function resolveObstacles() {
   for (const o of OBSTACLES) {
+    if (o.circle) {
+      const dx = state.x - o.x, dz = state.z - o.z;
+      const d = Math.hypot(dx, dz) || 1e-6;
+      const need = o.r + (o.pad || 0);
+      if (d < need) { state.x = o.x + dx / d * need; state.z = o.z + dz / d * need; }
+      continue;
+    }
     const ex = o.w / 2 + o.pad, ez = o.d / 2 + o.pad;
     const dx = state.x - o.x, dz = state.z - o.z;
     if (Math.abs(dx) < ex && Math.abs(dz) < ez) {
@@ -1382,7 +1551,26 @@ function physicsStep(dt) {
 
   const dx = Math.sin(state.heading) * state.speed * dt;
   const dz = Math.cos(state.heading) * state.speed * dt;
-  if (BOUNDS) {
+  if (plot.kind === 'suburb') {
+    // пригород: двор и улица; за линию фасада нельзя, но в гараж можно заехать
+    const limX = LAWN_W / 2 - 0.55;
+    const zMax = plot.street.z + 2;
+    const zMinAt = () => {
+      let zMin = plot.lines.house_front - 1.2;
+      for (const ga of (plot.garages || [])) {
+        if (Math.abs(state.x - ga.x) < ga.w / 2 - 0.55) {
+          zMin = Math.min(zMin, ga.z - ga.d / 2 + 0.55);
+        }
+      }
+      return zMin;
+    };
+    state.x = THREE.MathUtils.clamp(state.x + dx, -limX, limX);
+    state.z = THREE.MathUtils.clamp(state.z + dz, zMinAt(), zMax);
+    resolveObstacles();
+    resolveObstaclesChar();
+    state.x = THREE.MathUtils.clamp(state.x, -limX, limX);   // zMin зависит от нового x
+    state.z = THREE.MathUtils.clamp(state.z, zMinAt(), zMax);
+  } else if (BOUNDS) {
     // усадьба: ездить можно по всему двору внутри забора, дом — препятствие.
     // Пределы направленные: манекен идёт в 1.02 м позади, поэтому к забору
     // можно подъехать вплотную, если он сбоку или впереди
@@ -1409,9 +1597,16 @@ function physicsStep(dt) {
     state.z = THREE.MathUtils.clamp(state.z + dz, -limZn, limZp);
   }
 
-  // отъехал по плитке/парковке дальше двух корпусов косилки — зовём меню
+  // меню участка: у пригорода — по зонам (улица, гараж), у остальных — по
+  // расстоянию до газона (два корпуса косилки)
   offLawnDist = lawnDistance(state.x, state.z);
-  if (offLawnDist > OFF_LAWN_M) {
+  if (plot.kind === 'suburb') {
+    if (menuZoneAt(state.x, state.z)) {
+      if (menu.armed && !menu.open) openMenu('away');
+    } else {
+      menu.armed = true;
+    }
+  } else if (offLawnDist > OFF_LAWN_M) {
     if (menu.armed && !menu.open) openMenu('away');
   } else if (offLawnDist < OFF_LAWN_M * 0.55) {
     menu.armed = true;
@@ -1480,6 +1675,7 @@ function syncVisuals(dt) {
   camTarget.z += (tz - camTarget.z) * k;
   camera.position.copy(camTarget).add(CAM_OFF);
   camera.lookAt(camTarget);
+  updateCrownFade(dt);   // кроны не должны прятать манекен
 }
 
 // ---------- тротуар и штакетник (плашечный периметр постера) ----------
@@ -1535,6 +1731,8 @@ picketShape.lineTo(-0.07, 0.72);
 picketShape.closePath();
 const picketGeo = new THREE.ExtrudeGeometry(picketShape, { depth: 0.045, bevelEnabled: false });
 picketGeo.translate(0, 0, -0.0225);
+// контур штакетины для заборов соседей: только рёбра, без заливки
+const picketEdgesGeo = new THREE.EdgesGeometry(picketGeo, 20);
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1);
 
 // ---------- тень штакетника и фигуры: статические шейпы вместо прохода тени ----------
@@ -1607,6 +1805,7 @@ const matLeafDark = toon(0x4b8030);
 const matTrunk = toon(0x8a5a34);
 const matGlass = toon(0x365a58);
 const matSoil = toon(0x8a6642);      // лунка под деревом на плитке
+const matOpening = new THREE.MeshBasicMaterial({ color: 0x2a241d });   // тёмный проём открытого гаража
 const matRoofOut = toon(0x7f8c74);   // крыша хозпостройки: серо-зелёная, не как дом
 const matRidgeOut = toon(0x68755e);  // её конёк
 const matAsphalt = flatMat(0x7b8378, 0x4f5a52);
@@ -1621,6 +1820,9 @@ const matLines = new THREE.MeshBasicMaterial({ map: null, transparent: true, dep
 // бледные копии участков у соседей: заливка = цвет фона, контур серый
 const matGhostFill = new THREE.MeshBasicMaterial({ color: 0xfdefb1 });
 const matGhostPicket = new THREE.MeshBasicMaterial({ color: 0xd6cfb6 });  // забор-призрак
+// соседи-контуры: линии карандашом по фону, у домов через улицу — светлее
+const matGhostNearLine = new THREE.LineBasicMaterial({ color: 0xb9ad8c });
+const matGhostFarLine = new THREE.LineBasicMaterial({ color: 0xcfc4a4 });
 const matGhostLine = new THREE.ShaderMaterial({
   side: THREE.BackSide,
   vertexShader: /* glsl */`
@@ -1663,25 +1865,69 @@ function shDisc(sink, x, z, r, h = 0, n = 16) {
 }
 
 // ---------- предметы ----------
-function propHouse(g, sink, { x, z, w = 7.2, d = 5.4, h = 3.0, roofH = 1.9, yaw = 0, facade = true, roofMat = matRoof, chimney = true, floors = 1 }) {
+// крыша с коньком поперёк улицы: фронтон к улице, треугольник выдавлен вдоль z
+function frontGableRoofGeo(w, d, roofH) {
+  const rw = w / 2 + 0.38, rd = d + 0.8;
+  const shape = new THREE.Shape();
+  shape.moveTo(-rw, 0); shape.lineTo(rw, 0); shape.lineTo(0, roofH); shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: rd, bevelEnabled: false });
+  geo.translate(0, 0, -rd / 2);
+  return geo;
+}
+// крыша с коньком вдоль улицы: сечение в плоскости z-y, выдавлено вдоль x
+function sideGableRoofGeo(w, d, roofH) {
+  const rw = d / 2 + 0.38, rl = w + 0.8;
+  const shape = new THREE.Shape();
+  shape.moveTo(-rw, 0); shape.lineTo(rw, 0); shape.lineTo(0, roofH); shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: rl, bevelEnabled: false });
+  geo.translate(0, 0, -rl / 2);
+  geo.rotateY(-Math.PI / 2);
+  return geo;
+}
+// вальмовая крыша: четыре ската, конёк-отрезок вдоль x
+function hipRoofGeo(w, d, roofH) {
+  const RW = w / 2 + 0.38, RD = d / 2 + 0.38;
+  const r = Math.max(0.1, (RW - RD)) / 1;
+  const v = [
+    [-RW, 0, RD], [RW, 0, RD], [r, roofH, 0], [-r, roofH, 0],        // передний скат
+    [RW, 0, -RD], [-RW, 0, -RD], [-r, roofH, 0], [r, roofH, 0],      // задний
+    [-RW, 0, -RD], [-RW, 0, RD], [-r, roofH, 0],                     // левый торец
+    [RW, 0, RD], [RW, 0, -RD], [r, roofH, 0],                        // правый торец
+  ];
+  const idx = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 11, 12, 13];
+  const pos = new Float32Array(idx.length * 3);
+  idx.forEach((k, i) => { pos[i * 3] = v[k][0]; pos[i * 3 + 1] = v[k][1]; pos[i * 3 + 2] = v[k][2]; });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+function propHouse(g, sink, { x, z, w = 7.2, d = 5.4, h = 3.0, roofH = 1.9, yaw = 0, facade = true, roofMat = matRoof, chimney = true, floors = 1, roof = 'gable-front' }) {
   const grp = new THREE.Group();
   grp.position.set(x, 0, z);
   grp.rotation.y = yaw;
   const body = new THREE.Mesh(roundedBoxGeo(w, h, d, 0.16), matWall);
   body.position.y = h / 2;
   grp.add(outlined(body));
-  // двускатная крыша: треугольник в плане стены, выдавлен вдоль конька
-  const rw = w / 2 + 0.38, rd = d + 0.8;
-  const shape = new THREE.Shape();
-  shape.moveTo(-rw, 0); shape.lineTo(rw, 0); shape.lineTo(0, roofH); shape.closePath();
-  const rgeo = new THREE.ExtrudeGeometry(shape, { depth: rd, bevelEnabled: false });
-  rgeo.translate(0, 0, -rd / 2);
-  const roof = new THREE.Mesh(rgeo, roofMat);
-  roof.position.y = h;
-  grp.add(outlined(roof));
-  // конёк и два световых люка на видимом скате: иначе сверху крыша читается плитой
+  // крыша: gable-front — конёк поперёк улицы, side-gable — вдоль, hip — вальмовая
   const ridgeMat = roofMat === matRoof ? matRoofDark : matRidgeOut;
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, rd), ridgeMat);
+  let roofGeo, ridgeGeo;
+  if (roof === 'hip') {
+    roofGeo = hipRoofGeo(w, d, roofH);
+    ridgeGeo = new THREE.BoxGeometry(Math.max(0.6, w - d) + 0.24, 0.14, 0.26);
+  } else if (roof === 'side-gable') {
+    roofGeo = sideGableRoofGeo(w, d, roofH);
+    ridgeGeo = new THREE.BoxGeometry(w + 0.8, 0.14, 0.26);
+  } else {
+    // двускатная: фронтон к улице
+    roofGeo = frontGableRoofGeo(w, d, roofH);
+    ridgeGeo = new THREE.BoxGeometry(0.26, 0.14, d + 0.8);
+  }
+  const roofMesh = new THREE.Mesh(roofGeo, roofMat);
+  roofMesh.position.y = h;
+  grp.add(outlined(roofMesh));
+  // конёк: без него сверху крыша читается плитой
+  const ridge = new THREE.Mesh(ridgeGeo, ridgeMat);
   ridge.position.set(0, h + roofH + 0.02, 0);   // на коньке, не внутри скатов (иначе мерцание)
   grp.add(outlined(ridge));
   // труба (у хозпостроек не рисуем)
@@ -1751,15 +1997,120 @@ function propTree(g, sink, { x, z, s = 1 }) {
   return grp;
 }
 
+// ---------- кроны не прячут манекен (D1c) ----------
+// Каждый кадр, без рейкаста: если проекция центра кроны на экране накрывает
+// точку манекена (высота 1 м) и крона ближе к камере — плавно гасим её до 0.35.
+const fadeCrowns = [];
+const CROWN_ALPHA = 0.35;
+const _fcChar = new THREE.Vector3(), _fcCharNdc = new THREE.Vector3();
+const _fcCrown = new THREE.Vector3(), _fcCrownNdc = new THREE.Vector3();
+const _fcDir = new THREE.Vector3();
+
+function registerCrown(mesh, r, tree) {
+  const mat = mesh.material.clone();
+  mat.transparent = true;
+  mat.depthWrite = true;
+  // крона собрана из трёх шаров: трафарет пропускает 0.35 один раз на пиксель,
+  // иначе перекрытие шаров даёт почти непрозрачный ком и манекен не видно
+  mat.stencilWrite = false;
+  mat.stencilRef = 2;
+  mat.stencilFunc = THREE.NotEqualStencilFunc;
+  mat.stencilFail = THREE.KeepStencilOp;
+  mat.stencilZFail = THREE.KeepStencilOp;
+  mat.stencilZPass = THREE.ReplaceStencilOp;
+  mesh.material = mat;
+  mesh.renderOrder = 7;                  // заливка первой из крон: перекрывает ink-контур
+  // ink-контур кроны (ребёнок от outlined) тоже должен гаснуть
+  const edge = mesh.children[0];
+  let emat = null;
+  if (edge && edge.material === matOutline) {
+    emat = edge.material.clone();
+    emat.transparent = true;
+    emat.depthWrite = true;
+    emat.stencilWrite = false;
+    emat.stencilRef = 2;
+    emat.stencilFunc = THREE.NotEqualStencilFunc;
+    emat.stencilFail = THREE.KeepStencilOp;
+    emat.stencilZFail = THREE.KeepStencilOp;
+    emat.stencilZPass = THREE.ReplaceStencilOp;
+    edge.material = emat;
+    edge.renderOrder = 8;
+  }
+  fadeCrowns.push({ mesh, mat, edge, emat, r, op: 1, tree });
+}
+
+function updateCrownFade(dt) {
+  if (!fadeCrowns.length) return;
+  camera.updateMatrixWorld();          // и matrixWorldInverse для project()
+  const [cx, cz] = charWorldXZ();
+  _fcChar.set(cx, 1.0, cz);
+  _fcCharNdc.copy(_fcChar).project(camera);
+  camera.getWorldDirection(_fcDir);
+  const charDepth = _fcChar.dot(_fcDir);
+  const pxPerWorld = innerHeight / (2 * viewHalfH);
+  const step = Math.max(0, Math.min(1, dt / 0.25));   // в ноль/единицу за 0.25 с
+  // крона — это все шары одного дерева: гасим их вместе, иначе закрывающий шар
+  // гаснет, а соседний остаётся непрозрачным и манекен всё равно не видно
+  for (const c of fadeCrowns) {
+    c.mesh.getWorldPosition(_fcCrown);
+    _fcCrownNdc.copy(_fcCrown).project(camera);
+    const dx = (_fcCrownNdc.x - _fcCharNdc.x) * innerWidth / 2;
+    const dy = (_fcCrownNdc.y - _fcCharNdc.y) * innerHeight / 2;
+    if (Math.hypot(dx, dy) < c.r * pxPerWorld * 1.1
+      && _fcCrown.dot(_fcDir) < charDepth) c.tree.fade = true;   // крона ближе манекена
+  }
+  for (const c of fadeCrowns) {
+    const want = c.tree.fade ? CROWN_ALPHA : 1;
+    if (c.op !== want) {
+      c.op = want < c.op ? Math.max(want, c.op - step) : Math.min(want, c.op + step);
+      for (const mat of (c.emat ? [c.mat, c.emat] : [c.mat])) {
+        mat.opacity = c.op;
+        mat.depthWrite = c.op >= 0.999;               // без записи глубины, только пока прозрачна
+        mat.stencilWrite = c.op < 0.999;              // и один блендинг на пиксель
+      }
+    }
+  }
+  for (const c of fadeCrowns) c.tree.fade = false;    // к следующему кадру
+}
+
+// дерево пригорода: крона радиуса canopy, ствол радиуса trunk (по данным участка)
+function propTreeV2(g, sink, { x, z, canopy = 2.6, trunk = 0.25 }) {
+  const grp = new THREE.Group();
+  grp.position.set(x, 0, z);
+  grp.rotation.y = x * 1.7 + z * 0.9;
+  const th = 2.0 + canopy * 0.22;
+  const tr = Math.max(0.1, trunk);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(tr * 0.75, tr * 1.15, th, 9), matTrunk);
+  stem.position.y = th / 2;
+  grp.add(outlined(stem));
+  const cr = canopy * 0.85;
+  const k = canopy / 2.6;
+  const tree = { fade: false };
+  for (const [dx, dy, dz, rr] of [[0, th + cr * 0.55, 0, 1], [-0.6, th + cr * 0.2, 0.2, 0.7], [0.55, th + cr * 0.3, -0.18, 0.72]]) {
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(cr * rr, 16, 12), matLeaf);
+    crown.position.set(dx * k, dy, dz * k);
+    crown.scale.y = 0.9;
+    grp.add(outlined(crown));
+    registerCrown(crown, cr * rr, tree);
+  }
+  g.add(grp);
+  shBox(sink, x, z, tr * 2, tr * 2, th);             // ствол
+  shDisc(sink, x, z + 0.1, canopy, th + cr * 0.4, 20);   // крона
+  return grp;
+}
+
 function propBush(g, sink, { x, z, s = 1 }) {
   const grp = new THREE.Group();
   grp.position.set(x, 0, z);
   grp.rotation.y = x * 0.7;
+  const tall = 0.913 * s > 1.0;   // куст выше метра тоже может прятать манекен
+  const tree = { fade: false };
   for (const [dx, dz, r] of [[0, 0, 0.55], [0.44, 0.1, 0.42], [-0.4, -0.06, 0.4]]) {
     const b = new THREE.Mesh(new THREE.SphereGeometry(r * s, 14, 10), matLeafDark);
     b.position.set(dx * s, r * s * 0.8, dz * s);
     b.scale.y = 0.86;
     grp.add(outlined(b));
+    if (tall) registerCrown(b, r * s, tree);
   }
   g.add(grp);
   shDisc(sink, x, z, 0.72 * s, 0.5 * s);
@@ -1926,6 +2277,60 @@ function propPorch(g, sink, { x, z, w = 2.4, d = 1.2, yaw = 0 }) {
   return grp;
 }
 
+// ---------- крытая веранда пригорода: настил, столбики, навес, ступени ----------
+function propVeranda(g, sink, { x, z, w, d, steps_x = x, steps_w = 1.4, railing = false }) {
+  const grp = new THREE.Group();
+  grp.position.set(x, 0, z);
+  const DECK = 0.35, ROOF_Y = 2.6;
+  const lowY = ROOF_Y - 0.22;              // низ ската у внешнего края
+  // настил из досок
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(w, DECK, d), matWood);
+  deck.position.y = DECK / 2;
+  grp.add(outlined(deck));
+  for (let i = 1; i < Math.round(w / 0.32); i++) {
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.012, d - 0.06), matWoodDark);
+    seam.position.set(-w / 2 + i * 0.32, DECK + 0.007, 0);
+    grp.add(seam);
+  }
+  // столбики вдоль внешнего края (к улице)
+  const nPosts = w >= 7 ? 6 : 5;
+  const postX = [];
+  for (let i = 0; i < nPosts; i++) postX.push(-w / 2 + 0.08 + (w - 0.16) * i / (nPosts - 1));
+  for (const px of postX) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, lowY - DECK, 0.12), matFence);
+    post.position.set(px, DECK + (lowY - DECK) / 2, d / 2 - 0.06);
+    grp.add(post);
+  }
+  // перила между столбиками, кроме проёма ступеней
+  if (railing) {
+    const sx = steps_x - x;
+    for (let i = 0; i < postX.length - 1; i++) {
+      const a = postX[i], b = postX[i + 1], cx = (a + b) / 2;
+      if (Math.abs(cx - sx) < steps_w / 2 + 0.1) continue;
+      for (const ry of [0.9, 0.5]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(b - a - 0.12, 0.06, 0.05), matFence);
+        rail.position.set(cx, DECK + ry, d / 2 - 0.06);
+        grp.add(rail);
+      }
+    }
+  }
+  // навес: скат 10° к улице
+  const roofMesh = new THREE.Mesh(new THREE.BoxGeometry(w + 0.4, 0.12, d + 0.4), matRoof);
+  roofMesh.position.y = ROOF_Y + 0.09;
+  roofMesh.rotation.x = 10 * Math.PI / 180;
+  grp.add(outlined(roofMesh));
+  // ступени: две по 0.17 м, ближняя к настилу выше
+  const sx = steps_x - x;
+  for (const [dz, hh] of [[0.16, 0.34], [0.48, 0.17]]) {
+    const st = new THREE.Mesh(new THREE.BoxGeometry(steps_w, hh, 0.32), matWood);
+    st.position.set(sx, hh / 2, d / 2 + dz);
+    grp.add(outlined(st));
+  }
+  g.add(grp);
+  shBox(sink, x, z, w, d + 0.6, ROOF_Y + 0.1);
+  return grp;
+}
+
 // ---------- бледные соседние дома за забором (фон) ----------
 function propGhostHouse(g, { x, z, w = 7, d = 6, h = 3.0, roofH = 1.8, yaw = 0 }) {
   const grp = new THREE.Group();
@@ -1976,22 +2381,23 @@ function propMailbox(g, sink, { x, z, yaw = 0 }) {
 }
 
 // дорога вдоль нижней стороны экрана (+z) с бордюром и разметкой
-function propRoad(g, { hz, gap = 4.2, width = 5.4 }) {
+function propRoad(g, { hz, gap = 4.2, width = 5.4, z0 = null, dashes = true }) {
   const hx = LAWN_W / 2;
-  const z0 = hz + gap, z1 = z0 + width;
+  const r0 = z0 ?? hz + gap, z1 = r0 + width;
   const road = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2 + 300, width), matAsphalt);
   road.rotation.x = -Math.PI / 2;
-  road.position.set(0, -0.02, (z0 + z1) / 2);
+  road.position.set(0, -0.02, (r0 + z1) / 2);
   g.add(road);
-  for (const [zc, w] of [[z0, 0.2], [z1, 0.2]]) {
+  for (const [zc, w] of [[r0, 0.2], [z1, 0.2]]) {
     const kerb = new THREE.Mesh(new THREE.BoxGeometry(hx * 2 + 300, 0.1, w), matKerb);
     kerb.position.set(0, 0.02, zc);
     g.add(kerb);
   }
+  if (!dashes) return;
   for (let x = -hx - 150; x <= hx + 150; x += 3.4) {
     const dash = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.16), matRoadDash);
     dash.rotation.x = -Math.PI / 2;
-    dash.position.set(x, -0.015, (z0 + z1) / 2);
+    dash.position.set(x, -0.015, (r0 + z1) / 2);
     g.add(dash);
   }
 }
@@ -2043,6 +2449,41 @@ function propGarage(g, sink, r) {
   return grp;
 }
 
+// гараж пригорода: ворота открыты — тёмный проём на лицевой грани и тёмный пол,
+// непроезжие только три стены (задняя и боковые)
+function propGarageOpen(g, sink, { x, z, w, d, wall = 0.2 }) {
+  const grp = new THREE.Group();
+  grp.position.set(x, 0, z);
+  const H = 2.5, t = wall, OPEN_H = 2.2;
+  for (const [bw, bd, bx, bz] of [[w, t, 0, -d / 2 + t / 2], [t, d, -w / 2 + t / 2, 0], [t, d, w / 2 - t / 2, 0]]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(bw, H, bd), matWall);
+    m.position.set(bx, H / 2, bz);
+    grp.add(outlined(m));
+  }
+  // перемычка над проёмом
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(w, H - OPEN_H, t), matWall);
+  lintel.position.set(0, OPEN_H + (H - OPEN_H) / 2, d / 2 - t / 2);
+  grp.add(outlined(lintel));
+  // крыша
+  const roofMesh = new THREE.Mesh(sideGableRoofGeo(w, d, 0.9), matRoofOut);
+  roofMesh.position.y = H;
+  grp.add(outlined(roofMesh));
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.12, 0.24), matRidgeOut);
+  ridge.position.set(0, H + 0.92, 0);
+  grp.add(outlined(ridge));
+  // тёмный пол внутри и тёмный проём на лицевой грани
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w - 2 * t, d - 2 * t), matOpening);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = 0.004;
+  grp.add(floor);
+  const hole = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.6, OPEN_H), matOpening);
+  hole.position.set(0, OPEN_H / 2, d / 2 + 0.012);
+  grp.add(hole);
+  g.add(grp);
+  shBox(sink, x, z, w, d, H + 0.7);
+  return grp;
+}
+
 // ---------- композиция участков ----------
 // дорога снизу, дом сверху, драйвей от ворот к гаражу/дому, газон перед домом;
 // всё, что не газон — плитка, бетонная площадка, гравий, кусты, зона барбекю
@@ -2081,6 +2522,78 @@ function buildEstate(g, sink) {
   (P.bushes || []).forEach(([x, z], i) => {
     propBush(g, sink, { x, z, s: 0.85 + ((i * 5) % 4) / 12 });
   });
+}
+
+// ---------- пригород: улица, покрытия, постройки, посадки ----------
+function propFlat(g, w, d, x, z, mat, y) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(x, y, z);
+  g.add(m);
+  return m;
+}
+
+function buildSuburb(g, sink) {
+  const P = plot, L = P.lines, S = P.street;
+  // тротуар и городская полоса тянутся вдоль всей улицы; дорога — от бордюра
+  const HALF = 60;
+  propFlat(g, HALF * 2, P.sidewalk.d, 0, P.sidewalk.z, matConcrete, 0.008);
+  propFlat(g, HALF * 2, P.verge.d, 0, P.verge.z, matGarden, 0.007);
+  propRoad(g, { z0: L.curb, width: S.width, dashes: false });
+
+  // покрытия участка
+  if (P.drive) propFlat(g, P.drive.w, P.drive.d, P.drive.x, P.drive.z, matConcrete, 0.012);
+  for (const wk of (P.walks || [])) propFlat(g, wk.w, wk.d, wk.x, wk.z, matConcrete, 0.011);
+  for (const b of (P.beds || [])) {
+    if (b.w && b.d) propFlat(g, b.w, b.d, b.x, b.z, matSoil, 0.006);
+  }
+  // лунки и клумбы: диск мульчи и тонкое кольцо-бортик
+  for (const h of (P.holes || [])) {
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(h.r, 40), matSoil);
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.set(h.x, 0.0065, h.z);
+    g.add(disc);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(h.r, h.r + 0.06, 40), matKerb);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(h.x, 0.009, h.z);
+    g.add(ring);
+  }
+
+  // дом
+  if (P.house) {
+    const fl = P.house.floors || 1;
+    propHouse(g, sink, { x: P.house.x, z: P.house.z, w: P.house.w, d: P.house.d,
+      h: fl >= 2 ? 5.8 : 3.0, roofH: P.house.roof === 'hip' ? 2.2 : 1.9,
+      roof: P.house.roof || 'gable-front', floors: fl, facade: true });
+  }
+  for (const ga of (P.garages || [])) propGarageOpen(g, sink, ga);
+  if (P.porch) {
+    if (P.porch.covered) propVeranda(g, sink, P.porch);
+    else propPorch(g, sink, { ...P.porch, yaw: 0 });
+  }
+
+  // деревья и кусты
+  for (const t of (P.trees || [])) propTreeV2(g, sink, t);
+  for (const b of (P.bushes || [])) propBush(g, sink, { x: b.x, z: b.z, s: b.r / 0.72 });
+  // кусты по кругу островной клумбы
+  for (const b of (P.beds || [])) {
+    if (b.kind && /^island bed/.test(b.kind) && b.r) {
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + 0.35;
+        propBush(g, sink, { x: b.x + Math.cos(a) * (b.r - 0.7), z: b.z + Math.sin(a) * (b.r - 0.7), s: 0.62 });
+      }
+    }
+  }
+  if (P.mailbox) propMailbox(g, sink, P.mailbox);
+
+  // тень глухого забора: та же проекция по солнцу, что у прочих предметов
+  for (const s of suburbFences().wood) {
+    shBox(sink, (s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2,
+      Math.max(0.12, Math.abs(s.x1 - s.x0)), Math.max(0.12, Math.abs(s.z1 - s.z0)), 1.8);
+  }
+
+  // соседи по улице: контурные дома карандашом, без теней и препятствий
+  buildNeighbors(g);
 }
 
 // ---------- стадион ----------
@@ -2208,6 +2721,7 @@ function buildStadium(g, sink) {
 // предел езды, асфальт не поверх травы, всё внутри забора
 function layoutProblems() {
   const P = plot, out = [];
+  if (P.kind === 'suburb') return suburbLayoutProblems();
   const hx = LAWN_W / 2, hz = LAWN_D / 2;
   const rect = (o, name) => ({ name, x: o.x, z: o.z, w: o.w, d: o.d });
   const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w / 2, b.x + b.w / 2) - Math.max(a.x - a.w / 2, b.x - b.w / 2))
@@ -2269,8 +2783,128 @@ function layoutProblems() {
   return out;
 }
 
+// ---------- честная проверка планировки пригорода (D1b) ----------
+// Следы объектов на земле: дом/гараж/веранда/крыльцо/драйвей/дорожки/клумбы —
+// прямоугольники, ствол и куст — круги, ящик — 0.4×0.3. Газон не пересекается
+// ничем, кроме лунок; посадки не жмутся к забору/дому/гаражу; покрытия и
+// постройки не наезжают друг на друга; газон не у забора и не за маской;
+// контур соседа не заходит на наш участок.
+function suburbLayoutProblems() {
+  const P = plot, L = P.lines, out = [];
+  const EPS = 1e-6;
+  const R = (x, z, w, d, name) => ({ x, z, w, d, name });
+  const ov = (a, b) => Math.max(0, Math.min(a.x + a.w / 2, b.x + b.w / 2) - Math.max(a.x - a.w / 2, b.x - b.w / 2))
+    * Math.max(0, Math.min(a.z + a.d / 2, b.z + b.d / 2) - Math.max(a.z - a.d / 2, b.z - b.d / 2));
+  const ptRect = (x, z, r) => {
+    const dx = Math.max(Math.abs(x - r.x) - r.w / 2, 0);
+    const dz = Math.max(Math.abs(z - r.z) - r.d / 2, 0);
+    return Math.hypot(dx, dz);
+  };
+  const ptSeg = (x, z, s) => {
+    const vx = s.x1 - s.x0, vz = s.z1 - s.z0;
+    const l2 = vx * vx + vz * vz || 1e-9;
+    const t = Math.max(0, Math.min(1, ((x - s.x0) * vx + (z - s.z0) * vz) / l2));
+    return Math.hypot(x - (s.x0 + vx * t), z - (s.z0 + vz * t));
+  };
+  const rectSeg = (r, s) => {
+    let d = Math.min(ptRect(s.x0, s.z0, r), ptRect(s.x1, s.z1, r));
+    for (const [px, pz] of [[r.x - r.w / 2, r.z - r.d / 2], [r.x + r.w / 2, r.z - r.d / 2],
+                            [r.x + r.w / 2, r.z + r.d / 2], [r.x - r.w / 2, r.z + r.d / 2]]) {
+      d = Math.min(d, ptSeg(px, pz, s));
+    }
+    return d;
+  };
+  const rectInHole = (a) => (P.holes || []).some(h =>
+    Math.hypot(a.x - h.x, a.z - h.z) + Math.hypot(a.w, a.d) / 2 <= h.r + EPS);
+  const circleInHole = (c) => (P.holes || []).some(h => Math.hypot(c.x - h.x, c.z - h.z) + c.r <= h.r + EPS);
+
+  // следы: постройки и покрытия, отдельно стволы/кусты и кроны
+  const solids = [];
+  if (P.house) solids.push(R(P.house.x, P.house.z, P.house.w, P.house.d, 'дом'));
+  for (const ga of (P.garages || [])) solids.push(R(ga.x, ga.z, ga.w, ga.d, 'гараж'));
+  if (P.porch) solids.push(R(P.porch.x, P.porch.z, P.porch.w, P.porch.d, P.porch.covered ? 'веранда' : 'крыльцо'));
+  if (P.drive) solids.push(R(P.drive.x, P.drive.z, P.drive.w, P.drive.d, 'драйвей'));
+  (P.walks || []).forEach((w, i) => solids.push(R(w.x, w.z, w.w, w.d, w.name || `дорожка ${i + 1}`)));
+  for (const b of (P.beds || [])) if (b.w && b.d) solids.push(R(b.x, b.z, b.w, b.d, 'клумба'));
+  if (P.mailbox) solids.push(R(P.mailbox.x, P.mailbox.z, 0.4, 0.3, 'почтовый ящик'));
+
+  const circles = [];
+  for (const t of (P.trees || [])) circles.push({ x: t.x, z: t.z, r: t.trunk, name: 'ствол дерева' });
+  for (const b of (P.bushes || [])) circles.push({ x: b.x, z: b.z, r: b.r, name: 'куст' });
+
+  const lawns = P.lawns || [];
+
+  // 1. ничего, кроме кроны, не пересекает газон (кроме лунок и того, что в лунке)
+  for (const s of solids) {
+    if (rectInHole(s)) continue;
+    for (const Lw of lawns) {
+      if (ov(s, Lw) > EPS) out.push(`${s.name} (${s.x},${s.z}) пересекает газон`);
+    }
+  }
+  for (const c of circles) {
+    if (circleInHole(c)) continue;
+    for (const Lw of lawns) {
+      if (ptRect(c.x, c.z, Lw) < c.r - EPS) out.push(`${c.name} (${c.x},${c.z}) стоит на газоне`);
+    }
+  }
+
+  // 2. крона не вылезает за забор участка больше чем на 0.3 м (уличные — можно)
+  for (const t of (P.trees || [])) {
+    const cv = t.canopy || 1.5;
+    const street = t.name === 'street tree' || t.z > L.property;
+    if (street) continue;
+    if (Math.abs(t.x) + cv > P.w / 2 + 0.3) out.push(`крона дерева (${t.x},${t.z}) за боковым забором`);
+    if (t.z + cv > L.property + 0.3) out.push(`крона дерева (${t.x},${t.z}) за фасадным забором`);
+    if (t.z - cv < -P.d / 2 - 0.3) out.push(`крона дерева (${t.x},${t.z}) за задним забором`);
+  }
+
+  // 3. ствол/куст не ближе 0.5 м к забору, дому или гаражу
+  const F = suburbFences();
+  const segs = [...F.picket, ...F.wood];
+  const houses = [];
+  if (P.house) houses.push(R(P.house.x, P.house.z, P.house.w, P.house.d, 'дом'));
+  for (const ga of (P.garages || [])) houses.push(R(ga.x, ga.z, ga.w, ga.d, 'гараж'));
+  for (const c of circles) {
+    let min = Infinity, what = '';
+    for (const s of segs) { const d = ptSeg(c.x, c.z, s); if (d < min) { min = d; what = 'забору'; } }
+    for (const h of houses) { const d = ptRect(c.x, c.z, h); if (d < min) { min = d; what = h.name; } }
+    if (min < 0.5 - EPS) out.push(`${c.name} (${c.x},${c.z}) ближе 0.5 м к ${what} (${min.toFixed(2)})`);
+  }
+
+  // 4. постройки и покрытия не пересекаются (касаться можно)
+  for (let i = 0; i < solids.length; i++) {
+    for (let j = i + 1; j < solids.length; j++) {
+      if (ov(solids[i], solids[j]) > EPS) out.push(`${solids[i].name} и ${solids[j].name} пересекаются`);
+    }
+  }
+
+  // 5. газон не ближе 0.3 м к забору и не выходит за маску
+  for (const Lw of lawns) {
+    let min = Infinity;
+    for (const s of segs) min = Math.min(min, rectSeg(Lw, s));
+    if (min < 0.3 - 1e-3) out.push(`газон (${Lw.x},${Lw.z}) ближе 0.3 м к забору (${min.toFixed(2)})`);
+    if (Math.abs(Lw.x) + Lw.w / 2 > 18 + EPS || Math.abs(Lw.z) + Lw.d / 2 > 16 + EPS) {
+      out.push(`газон (${Lw.x},${Lw.z}) выходит за маску`);
+    }
+  }
+
+  // 6. контур соседа не заходит на наш участок
+  const our = { x: 0, z: 0, w: P.w, d: P.d };
+  for (const nb of (P.neighbors || [])) {
+    const c = Math.cos(nb.yaw || 0) >= 0 ? 1 : -1;
+    for (const part of neighborParts(nb)) {
+      const r = { x: nb.x + c * part.lx, z: nb.z + c * part.lz, w: part.w, d: part.d };
+      if (ov(r, our) > EPS) {
+        out.push(`соседский ${part.name} (${r.x.toFixed(1)},${r.z.toFixed(1)}) заходит на наш участок`);
+      }
+    }
+  }
+  return out;
+}
+
 function buildDecor(g, sink) {
   const hx = LAWN_W / 2, hz = LAWN_D / 2;
+  if (plot.kind === 'suburb') { buildSuburb(g, sink); return; }
   if (plot.kind === 'stadium') { buildStadium(g, sink); return; }
   if (plot.kind === 'estate') { buildEstate(g, sink); return; }
   propGardenRing(g, { hx, hz });
@@ -2399,40 +3033,270 @@ function disposeGroup(group) {
   group.traverse(o => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
 }
 
+// ---------- соседи-призраки: контурные дома по улице (D1b) ----------
+// След дома и гаража в локальных координатах: общий и для отрисовки, и для
+// проверки, что чужой контур не лезет на наш участок.
+function neighborParts(nb) {
+  const parts = [{ name: 'дом', lx: 0, lz: 0, w: nb.w, d: nb.d, h: 2.8 * (nb.floors || 1), roof: nb.roof }];
+  if (nb.garage === 'side') {
+    const sx = nb.side === 'across' ? 1 : (nb.x < 0 ? 1 : -1);
+    parts.push({ name: 'гараж', lx: sx * (nb.w / 2 + 3), lz: 0, w: 6, d: 7, h: 2.8, roof: 'side-gable' });
+  } else if (nb.garage === 'front') {
+    parts.push({ name: 'гараж', lx: -(nb.w / 2) + 3.8, lz: nb.d / 2 + 1.0, w: 6, d: 6, h: 2.8, roof: 'side-gable' });
+  }
+  return parts;
+}
+
+// коробка: заливка цветом фона (без света и теней) + контур по рёбрам
+function ghostBox(g, w, h, d, x, y, z, lineMat) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const fill = new THREE.Mesh(geo, matGhostFill);
+  fill.position.set(x, y, z);
+  g.add(fill);
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), lineMat);
+  edges.position.set(x, y, z);
+  g.add(edges);
+}
+function ghostLoop(g, pts, lineMat) {
+  g.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), lineMat));
+}
+// рамка окна/двери на фасаде дома (локальные координаты группы дома)
+function ghostRectXY(g, w, h, x, y, z, lineMat) {
+  const hw = w / 2, hh = h / 2;
+  ghostLoop(g, [
+    new THREE.Vector3(x - hw, y - hh, z), new THREE.Vector3(x + hw, y - hh, z),
+    new THREE.Vector3(x + hw, y + hh, z), new THREE.Vector3(x - hw, y + hh, z),
+  ], lineMat);
+}
+function ghostRectGround(g, x, z, w, d, lineMat) {
+  ghostLoop(g, [
+    new THREE.Vector3(x - w / 2, 0.02, z - d / 2), new THREE.Vector3(x + w / 2, 0.02, z - d / 2),
+    new THREE.Vector3(x + w / 2, 0.02, z + d / 2), new THREE.Vector3(x - w / 2, 0.02, z + d / 2),
+  ], lineMat);
+}
+function ghostCircleGround(g, x, z, r, lineMat, n = 32) {
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2;
+    pts.push(new THREE.Vector3(x + Math.cos(a) * r, 0.02, z + Math.sin(a) * r));
+  }
+  ghostLoop(g, pts, lineMat);
+}
+
+// контурный штакетник соседа — один прямой отрезок
+function ghostPicketRun(g, x0, z0, x1, z1) {
+  const len = Math.hypot(x1 - x0, z1 - z0);
+  if (len < 0.2) return;
+  const ux = (x1 - x0) / len, uz = (z1 - z0) / len;
+  const ry = Math.atan2(-uz, ux);
+  const geos = [];
+  for (let t = 0.08; t <= len - 0.08; t += 0.24) {
+    const geo = picketEdgesGeo.clone();
+    const m = new THREE.Matrix4().compose(
+      new THREE.Vector3(x0 + ux * t, -0.03, z0 + uz * t),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)),
+      new THREE.Vector3(1, 1, 1));
+    geo.applyMatrix4(m);
+    geos.push(geo);
+  }
+  if (!geos.length) return;
+  const merged = mergeGeometries(geos, false);
+  geos.forEach(geo => geo.dispose());
+  if (merged) g.add(new THREE.LineSegments(merged, matGhostNearLine));
+}
+
+// забор соседа вокруг его лота; сторона, обращённая к нашему участку, не рисуется
+function buildNeighborFence(g, nb, lt) {
+  const L = plot.lines;
+  const dir = Math.cos(nb.yaw || 0) >= 0 ? 1 : -1;      // куда смотрит фасад (к улице)
+  // у соседей по нашей стороне улицы — общая линия фасада, у домов через улицу — зеркальная
+  const front = nb.side === 'across'
+    ? L.curb + plot.street.width + (L.curb - L.property)
+    : L.property;
+  const back = nb.z - dir * (nb.d / 2 + 2.5);
+  const cx = lt ? lt.x : nb.x, hw = lt ? lt.w / 2 : nb.w / 2;
+  const x0 = cx - hw - 0.5, x1 = cx + hw + 0.5;
+  ghostPicketRun(g, x0, front, x1, front);
+  ghostPicketRun(g, x0, back, x1, back);
+  // у левого соседа наш участок справа (+x), у правого — слева: этот бок не рисуем
+  if (nb.side !== 'street' || cx < 0) ghostPicketRun(g, x0, front, x0, back);
+  if (nb.side !== 'street' || cx > 0) ghostPicketRun(g, x1, front, x1, back);
+}
+
+function buildNeighbor(g, nb) {
+  const lineMat = nb.side === 'across' ? matGhostFarLine : matGhostNearLine;
+  const grp = new THREE.Group();
+  grp.position.set(nb.x, 0, nb.z);
+  grp.rotation.y = nb.yaw || 0;
+  g.add(grp);
+  for (const part of neighborParts(nb)) {
+    ghostBox(grp, part.w, part.h, part.d, part.lx, part.h / 2, part.lz, lineMat);
+    const rh = part.name === 'гараж' ? 0.7
+      : Math.max(1.1, Math.min(2.2, Math.min(nb.w, nb.d) * 0.32));
+    let rgeo;
+    if (part.roof === 'hip') rgeo = hipRoofGeo(part.w, part.d, rh);
+    else if (part.roof === 'side-gable') rgeo = sideGableRoofGeo(part.w, part.d, rh);
+    else rgeo = frontGableRoofGeo(part.w, part.d, rh);
+    const fill = new THREE.Mesh(rgeo, matGhostFill);
+    fill.position.set(part.lx, part.h, part.lz);
+    grp.add(fill);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(rgeo, 20), lineMat);
+    edges.position.set(part.lx, part.h, part.lz);
+    grp.add(edges);
+  }
+  // окна (2–4 на этаж) и дверь на фасаде; на первом этаже не ставим окна за гаражом
+  const pf = nb.d / 2 + 0.03;
+  const nWin = Math.max(2, Math.min(4, Math.round(nb.w / 3)));
+  const doorX = nb.garage === 'front' ? nb.w * 0.22 : 0;
+  const garages = neighborParts(nb).filter(p => p.name === 'гараж');
+  for (let f = 0; f < (nb.floors || 1); f++) {
+    const wy = 2.8 * f + 1.55;
+    for (let i = 0; i < nWin; i++) {
+      const wx = -nb.w / 2 + (i + 0.5) * nb.w / nWin;
+      if (f === 0 && Math.abs(wx - doorX) < 0.9) continue;
+      if (f === 0 && garages.some(ga => Math.abs(wx - ga.lx) < ga.w / 2 + 0.3)) continue;
+      ghostRectXY(grp, 1.0, 1.3, wx, wy, pf, lineMat);
+    }
+  }
+  ghostRectXY(grp, 1.0, 2.1, doorX, 1.05, pf, lineMat);
+
+  if (nb.lawn) ghostRectGround(g, nb.lawn.x, nb.lawn.z, nb.lawn.w, nb.lawn.d, lineMat);
+  if (nb.tree) {
+    ghostCircleGround(g, nb.tree.x, nb.tree.z, nb.tree.canopy || 2.6, lineMat);
+    ghostCircleGround(g, nb.tree.x, nb.tree.z, 0.13, lineMat, 10);   // точка ствола
+  }
+  buildNeighborFence(g, nb, nb.lawn);
+}
+
+function buildNeighbors(g) {
+  for (const nb of (plot.neighbors || [])) buildNeighbor(g, nb);
+}
+
+// штакетник и глухой забор пригорода: инстансы штакетин, рейки и отрезки для теней
+function buildSuburbFences(g) {
+  const F = suburbFences();
+  const pickets = [];   // [x, z, ry]
+  const runs = [];
+  const rails = new THREE.Group();
+  g.add(rails);
+  const span = (x0, z0, x1, z1, kind) => {
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    if (len < 0.06) return;
+    const ux = (x1 - x0) / len, uz = (z1 - z0) / len;
+    const ry = Math.atan2(-uz, ux);
+    for (let t = 0.08; t <= len - 0.08 + 1e-6; t += 0.24) {
+      pickets.push([x0 + ux * t, z0 + uz * t, ry]);
+    }
+    if (kind === 'wood') {
+      // глухой деревянный забор 1.8 м: доски и столбы
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(len, 1.8, 0.1), matWood);
+      wall.position.set((x0 + x1) / 2, 0.9, (z0 + z1) / 2);
+      wall.rotation.y = ry;
+      g.add(outlined(wall));
+      const n = Math.max(1, Math.round(len / 1.8));
+      for (let i = 0; i <= n; i++) {
+        const t = len * i / n;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.95, 0.14), matWoodDark);
+        post.position.set(x0 + ux * t, 0.97, z0 + uz * t);
+        g.add(post);
+      }
+      return;
+    }
+    // штакетник: две рейки на отрезок
+    for (const y of [0.25, 0.6]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.07, 0.05), matFence);
+      rail.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
+      rail.rotation.y = ry;
+      rails.add(rail);
+    }
+    runs.push({ x0, z0, x1, z1 });
+  };
+
+  for (const s of F.picket) span(s.x0, s.z0, s.x1, s.z1, 'picket');
+  for (const s of F.wood) span(s.x0, s.z0, s.x1, s.z1, 'wood');
+  // столбы у калитки и открытая створка внутрь двора
+  for (const gt of F.gates) {
+    for (const px of [gt.x0, gt.x1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.12, 0.16), matFence);
+      post.position.set(px, 0.53, gt.z);
+      g.add(post);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.24), matFence);
+      cap.position.set(px, 1.12, gt.z);
+      g.add(cap);
+    }
+  }
+  for (const lf of F.leaves) span(lf.x0, lf.z0, lf.x1, lf.z1, 'picket');
+
+  const fenceMesh = new THREE.InstancedMesh(picketGeo, matFence, pickets.length);
+  pickets.forEach(([x, z, ry], i) => {
+    _e.set(0, ry, 0); _q.setFromEuler(_e); _v.set(x, 0, z);
+    _m4.compose(_v, _q, _s);
+    fenceMesh.setMatrixAt(i, _m4);
+  });
+  fenceMesh.instanceMatrix.needsUpdate = true;
+  fenceMesh.position.y = -0.03;
+  g.add(fenceMesh);
+  return { pickets, runs };
+}
+
 function buildYard() {
   if (yardGroup) { scene.remove(yardGroup); disposeGroup(yardGroup); }
+  for (const c of fadeCrowns) { c.mat.dispose(); if (c.emat) c.emat.dispose(); }   // клоны материалов крон старого участка
+  fadeCrowns.length = 0;
   const g = new THREE.Group();
   yardGroup = g;
   scene.add(g);
 
-  // тротуар вокруг двора: большая кремовая подложка с плиткой и швами
-  sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(70, 50), matSidewalk);
+  const suburb = plot.kind === 'suburb';
+  if (suburb) {
+    // пригород: плоский кремовый фон вокруг участка (тротуар и полоса — на участке)
+    sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(400, 300), matGhostFill);
+  } else {
+    // тротуар вокруг двора: большая кремовая подложка с плиткой и швами
+    sidewalk = new THREE.Mesh(new THREE.PlaneGeometry(70, 50), matSidewalk);
+  }
   sidewalk.rotation.x = -Math.PI / 2;
   sidewalk.position.y = -0.12;   // ниже дна выреза газона (-LAWN_DROP), иначе подложка перекрывает скошенную траву
   g.add(sidewalk);
 
-  // штакетник по периметру (в бледной копии — тот же)
-  const gate = plot.kind === 'estate' ? plot.gate : null;
-  const built = buildFenceInto(g, FX, FZ, gate);
-  const picketPos = built.picketPos;
-  fence = built.fence;
-  fenceRails = built.rails;
-
-  // бледные копии того же участка слева и справа вдоль улицы
-  for (const dir of [-1, 1]) g.add(buildGhostYard(dir * (LAWN_W + YARD_PAD * 2)));
+  let picketPos = [];
+  let fenceRuns = null;
+  fence = fenceRails = null;
+  if (suburb) {
+    const built = buildSuburbFences(g);
+    picketPos = built.pickets;
+    fenceRuns = built.runs;
+  } else {
+    // штакетник по периметру (в бледной копии — тот же)
+    const gate = plot.kind === 'estate' ? plot.gate : null;
+    const built = buildFenceInto(g, FX, FZ, gate);
+    picketPos = built.picketPos;
+    fence = built.fence;
+    fenceRails = built.rails;
+    // бледные копии того же участка слева и справа вдоль улицы
+    for (const dir of [-1, 1]) g.add(buildGhostYard(dir * (LAWN_W + YARD_PAD * 2)));
+  }
 
   // ---------- тень штакетника: статический шейп вместо прохода тени ----------
   const shVerts = [];
   const pushQuad = (a, b, c, d) => { shVerts.push(a, b, c, a, c, d); };
-  // тени реек: две непрерывные полосы на каждую сторону (связывают зубцы в гребёнку)
-  for (const [t0, t1] of [[0.02, 0.42], [0.50, 0.80]]) {
-    for (const sz of [FZ, -FZ]) {
-      pushQuad([-FX + shOff.x * t0, sz + shOff.y * t0], [FX + shOff.x * t0, sz + shOff.y * t0],
-               [FX + shOff.x * t1, sz + shOff.y * t1], [-FX + shOff.x * t1, sz + shOff.y * t1]);
+  // тени реек: две непрерывные полосы вдоль каждого отрезка (связывают зубцы в гребёнку)
+  const bands = [[0.02, 0.42], [0.50, 0.80]];
+  if (fenceRuns) {
+    for (const r of fenceRuns) for (const [t0, t1] of bands) {
+      pushQuad([r.x0 + shOff.x * t0, r.z0 + shOff.y * t0], [r.x1 + shOff.x * t0, r.z1 + shOff.y * t0],
+               [r.x1 + shOff.x * t1, r.z1 + shOff.y * t1], [r.x0 + shOff.x * t1, r.z0 + shOff.y * t1]);
     }
-    for (const sx of [FX, -FX]) {
-      pushQuad([sx + shOff.x * t0, -FZ + shOff.y * t0], [sx + shOff.x * t0, FZ + shOff.y * t0],
-               [sx + shOff.x * t1, FZ + shOff.y * t1], [sx + shOff.x * t1, -FZ + shOff.y * t1]);
+  } else {
+    for (const [t0, t1] of bands) {
+      for (const sz of [FZ, -FZ]) {
+        pushQuad([-FX + shOff.x * t0, sz + shOff.y * t0], [FX + shOff.x * t0, sz + shOff.y * t0],
+                 [FX + shOff.x * t1, sz + shOff.y * t1], [-FX + shOff.x * t1, sz + shOff.y * t1]);
+      }
+      for (const sx of [FX, -FX]) {
+        pushQuad([sx + shOff.x * t0, -FZ + shOff.y * t0], [sx + shOff.x * t0, FZ + shOff.y * t0],
+                 [sx + shOff.x * t1, FZ + shOff.y * t1], [sx + shOff.x * t1, -FZ + shOff.y * t1]);
+      }
     }
   }
   for (const [px, pz, ry] of picketPos) {
@@ -2748,8 +3612,8 @@ function updateDebug() {
   bladeGeo.attributes.position.needsUpdate = true;
   bladeGeo.computeBoundingSphere();
   dctx.clearRect(0, 0, 128, 128);
-  dctx.drawImage(maskCanvas, (state.x - 3 + MASK_HX) * PPM, (state.z - 3 + MASK_HZ) * PPM,
-    6 * PPM, 6 * PPM, 0, 0, 128, 128);
+  const [dmx, dmy] = worldToMask(state.x - 3, state.z - 3);
+  dctx.drawImage(maskCanvas, dmx, dmy, 6 * mask.ppm, 6 * mask.ppm, 0, 0, 128, 128);
   dbgTex.needsUpdate = true;
   dbgPlane.position.set(state.x, 0.045, state.z); // выше высокой травы, иначе проекция скрыта
 }
@@ -2764,6 +3628,7 @@ function renderFrame() {
   figureShadow.visible = shadowEnabled;
   if (shadowEnabled) renderShadowPass();
   if (debugOn) updateDebug();
+  flushMask();
   renderer.render(scene, camera);
 }
 
@@ -2796,6 +3661,11 @@ function buildProgressRegion() {
         inside = true;
         break;
       }
+      // лунки и клумбы внутри газона не косятся (мульча/клумба-остров)
+      if (inside) for (const h of (plot.holes || [])) {
+        const hx = x - h.x, hz = z - h.z;
+        if (hx * hx + hz * hz <= h.r * h.r) { inside = false; break; }
+      }
       if (inside) { mowRegion[py * PROG_W + px] = 1; MOW_PIXELS++; }
     }
   }
@@ -2807,7 +3677,7 @@ let lastProgress = '';
 function drawMaskToProgress() {
   pctx.clearRect(0, 0, PROG_W, PROG_H);
   pctx.drawImage(maskCanvas,
-    (MASK_HX - LAWN_W / 2) * PPM, (MASK_HZ - LAWN_D / 2) * PPM, LAWN_W * PPM, LAWN_D * PPM,
+    ...worldToMask(-LAWN_W / 2, -LAWN_D / 2), LAWN_W * mask.ppm, LAWN_D * mask.ppm,
     0, 0, PROG_W, PROG_H);
 }
 function mowedFraction() {
@@ -2844,6 +3714,15 @@ const menuPlots = document.getElementById('menuPlots');
 // карточки участков с миниатюрами; текущий выделен, выбранный ждёт кнопку Go
 let menuSel = -1;
 const menuGo = document.getElementById('menuGo');
+
+// Restart просит подтверждение: первый клик взводит, второй в течение 3 с сбрасывает
+const restartBtn = document.querySelector('#menu [data-act="reset"]');
+let restartTimer = 0;
+function cancelRestartConfirm() {
+  if (restartTimer) { clearTimeout(restartTimer); restartTimer = 0; }
+  restartBtn.textContent = 'Restart';
+  restartBtn.classList.remove('confirm');
+}
 
 for (let i = 0; i < PLOTS.length; i++) {
   const b = document.createElement('button');
@@ -2900,11 +3779,12 @@ function openMenu(reason = 'button') {
 
 function closeMenu() {
   if (!menu.open) return;
+  cancelRestartConfirm();   // закрыли меню — подтверждение сброшено
   menu.open = false;
   menuEl.classList.add('hidden');
   const dist = lawnDistance(state.x, state.z);   // считаем заново: телепорт не обновляет кэш
   offLawnDist = dist;
-  menu.armed = dist < OFF_LAWN_M;   // не открывать снова, пока не вернулся к газону
+  menu.armed = plot.kind === 'suburb' ? false : dist < OFF_LAWN_M;   // снова true — когда вышел из зон
   // закрыл меню вне газона — разворачиваем косилку к ближней кромке газона
   if (dist > 0.6) {
     let bx = 0, bz = 0, bd = 1e9;
@@ -2924,7 +3804,20 @@ menuEl.addEventListener('click', e => {
   if (!btn) return;
   const act = btn.dataset.act;
   if (act === 'back') closeMenu();
-  else if (act === 'reset') { applyPlot(plotIndex); closeMenu(); }
+  else if (act === 'reset') {
+    if (!restartTimer) {
+      // первый клик: кнопка просит подтверждения и ждёт 3 секунды
+      restartBtn.textContent = 'Tap again to restart';
+      restartBtn.classList.add('confirm');
+      restartTimer = setTimeout(cancelRestartConfirm, 3000);
+    } else {
+      // второй клик: чистим текущий участок (участок при этом не пересобираем)
+      cancelRestartConfirm();
+      savedMasks.delete(plotIndex);
+      reset();
+      closeMenu();
+    }
+  }
   else if (act === 'go') {
     if (menuSel >= 0 && menuSel !== plotIndex) { applyPlot(menuSel); menuSel = -1; closeMenu(); }
   } else if (act === 'trimmer' || act === 'tractor') menuHint.textContent = 'This machine is coming soon.';
@@ -2948,6 +3841,7 @@ function plotFlash() {
 }
 
 function applyPlot(index) {
+  if (plotApplied) saveMask(plotIndex);   // скошенное старого участка — в хранилище
   menuSel = -1;
   plotIndex = Math.max(0, Math.min(PLOTS.length - 1, index | 0));
   if (PLOTS[plotIndex] !== plot) {
@@ -2964,8 +3858,10 @@ function applyPlot(index) {
   groundUniforms.uLawnCount.value = LAWNS.length;
   buildGround();
   buildYard();
+  configureMask(plot);
   buildProgressRegion();
   clearMask();
+  restoreMask(plotIndex);   // уже новый участок: возвращаем его скошенное
   state.x = START.x; state.z = START.z; state.heading = START.heading;
   state.speed = 0; state.distance = 0; state.walkPhase = 0;
   mowGuide = null; guidePause = 0; prevBlade = null;
@@ -2978,6 +3874,7 @@ function applyPlot(index) {
   refreshMenu();
   menu.armed = true;
   plotFlash();
+  plotApplied = true;
 }
 
 // ---------- ввод ----------
@@ -2991,6 +3888,8 @@ addEventListener('keydown', e => {
   // если фокус остался на кнопке HUD, пробел нажал бы её вместо пуска
   const ae = document.activeElement;
   if (ae && ae.tagName === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter')) ae.blur();
+  // меню открыто: клавиши игре не принадлежат (Tab по кнопкам должен работать)
+  if (menu.open && e.code !== 'KeyM' && e.code !== 'Escape') return;
   if ((e.code === 'Space' || e.code === 'KeyE') && !e.repeat) {
     setEngine(!motor.on);      // пробел/E — пуск и остановка двигателя
     e.preventDefault();
@@ -3001,7 +3900,7 @@ addEventListener('keydown', e => {
     e.preventDefault();
     return;
   }
-  if (/^(Digit|Numpad)[123]$/.test(e.code) && !e.repeat) {
+  if (DEBUG && /^(Digit|Numpad)[123]$/.test(e.code) && !e.repeat) {
     applyPlot(Number(e.code.slice(-1)) - 1);   // 1/2/3 — участки
     e.preventDefault();
     return;
@@ -3233,6 +4132,9 @@ requestAnimationFrame(tick);
 
 // ---------- хуки для приёмки ----------
 window.__MOW = {
+  // маска: геометрия и принудительная полная заливка (для сверки частичной)
+  get mask() { return { ...mask }; },
+  maskFullUpload() { maskFullUpload(); renderFrame(); },
   get state() { return { ...state }; },
   keys,
   get motor() { return { on: motor.on, crank: +motor.crank.toFixed(3), sound: { ...SFX.status } }; },
@@ -3242,6 +4144,7 @@ window.__MOW = {
   get plot() { return { index: plotIndex, name: plot.name, w: LAWN_W, d: LAWN_D, count: PLOTS.length,
     kind: plot.kind, lawns: LAWNS.map(L => ({ ...L })) }; },
   setPlot: applyPlot,
+  plots: PLOTS,
   get guide() { return mowGuide ? { ...mowGuide } : null; },
   get menuState() { return { ...menu, dist: +offLawnDist.toFixed(3) }; },
   openMenu, closeMenu,
