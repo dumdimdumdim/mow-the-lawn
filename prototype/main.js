@@ -38,7 +38,7 @@ const GUIDE_RELEASE = 0.18;              // короткая пауза посл
 // Двигатель: пока он заглушён, косилка не едет и нож не режет (только стоит).
 // Пуск занимает ENGINE_CRANK секунд — на это время тоже нет тяги и среза.
 const ENGINE_STARTS_ON = true;
-const ENGINE_CRANK = 0.6;                // с, дергуч и раскрутка
+const ENGINE_CRANK = 0.9;                // с, дергуч и раскрутка (F9b: короче пуск)
 // полоса мощения между кромкой газона и штакетником: забор отодвинут,
 // чтобы у кромки и в углах косилка не упиралась в него
 const YARD_PAD = 0.55;
@@ -798,7 +798,7 @@ const matInk = toon(0x101407);
 const matRed = toon(0xcf472a);
 const matRedDark = toon(0xb03a22);
 const matWhite = toon(0xfef4b9);
-const matFence = new THREE.MeshBasicMaterial({ color: 0xfcf9c3 }); // плоская заливка без света, как на постере
+const matFence = toon(0xfbf8ee);   // освещённая грань почти белая, теневая заметно темнее (F9a)
 // чёрный контур: inverted hull, выдавливание по нормали В МИРОВЫХ единицах
 // (локальное выдавливание съедается масштабом конечностей)
 const matOutline = new THREE.ShaderMaterial({
@@ -816,6 +816,22 @@ const matOutline = new THREE.ShaderMaterial({
     }`,
 });
 function outlined(mesh) { mesh.add(new THREE.Mesh(mesh.geometry, matOutline)); return mesh; }
+// контур для InstancedMesh: тот же приём, но через instanceMatrix
+const matOutlineInst = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  vertexShader: /* glsl */`
+    void main() {
+      mat4 im = modelMatrix * instanceMatrix;
+      vec4 wp = im * vec4(position, 1.0);
+      wp.xyz += normalize(mat3(im) * normal) * 0.012;
+      gl_Position = projectionMatrix * viewMatrix * wp;
+    }`,
+  fragmentShader: /* glsl */`
+    void main() {
+      gl_FragColor = vec4(pow(vec3(0.063, 0.078, 0.027), vec3(2.2)), 1.0);
+      #include <colorspace_fragment>
+    }`,
+});
 
 function roundedBoxGeo(w, h, d, r) {
   const shape = new THREE.Shape();
@@ -1609,7 +1625,7 @@ function physicsStep(dt) {
   }
   const running = motor.on && motor.crank <= 0;   // нож — только на работающем
   // катить косилку можно и с заглушённым двигателем (толкаем), просто без среза
-  const canMove = !menu.open;
+  const canMove = !menu.open && !transitionBusy;
   const target = canMove ? (keys.up ? MAX_SPEED : (keys.down ? REV_SPEED : 0)) : 0;
   const acc = target > state.speed ? 1.2 : 2.5;   // разгон / торможение, м/с²
   const v0 = state.speed;
@@ -1762,8 +1778,10 @@ function syncVisuals(dt) {
 // ---------- тротуар и штакетник (плашечный периметр постера) ----------
 // плоская заливка + жёсткая бирюзовая тень + зерно; не кастер (layer 0)
 function flatMat(hex, shHex) {
+  // тень на покрытии — это тот же цвет, только темнее и чуть холоднее,
+  // а не отдельная бирюза (F9a); shHex оставлен для совместимости вызовов
   const c = new THREE.Color(hex).convertLinearToSRGB();
-  const s = new THREE.Color(shHex).convertLinearToSRGB();
+  const s = c.clone().multiply(new THREE.Color(0.74, 0.77, 0.84));
   return new THREE.ShaderMaterial({
     uniforms: {
       uShadow: groundUniforms.uShadow,
@@ -1821,8 +1839,8 @@ const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Eul
 // один merged-меш = 1 draw call, забор и рейки в проходе тени не участвуют.
 // Multiply-затемнение подложки: результат = dst * mix(1, tint, alpha).
 // Цвета сразу в sRGB (кадровый буфер sRGB-кодирован), без colorspace_fragment.
-const SH_TINT = new THREE.Vector3(0.25, 0.69, 0.62); // зелёный tint мультипликации
-const SH_ALPHA = 0.75;                               // сила затемнения ~0.7–0.8
+const SH_TINT = new THREE.Vector3(0.56, 0.62, 0.74); // тень темнит и чуть охлаждает (F9a)
+const SH_ALPHA = 0.62;                               // сила затемнения (F9a)
 const shBlend = {
   transparent: true,
   blending: THREE.CustomBlending,
@@ -1880,6 +1898,7 @@ const matWall = toon(0xf8efc6);
 const matRoof = toon(0xd1603f);
 const matRoofDark = toon(0xb44a30);
 const matWood = toon(0xc98d4b);
+const matDoor = toon(0x8a5a34);   // дверь дома (F9a)
 const matWoodDark = toon(0xa06f38);
 const matLeaf = toon(0x5f9a3b);
 const matLeafDark = toon(0x4b8030);
@@ -1892,7 +1911,7 @@ const matRidgeOut = toon(0x68755e);  // её конёк
 const matAsphalt = flatMat(0x7b8378, 0x4f5a52);
 const matRoadDash = flatMat(0xf6ecc8, 0x5b9686);
 const matGarden = flatMat(0xb6cf34, 0x2f7d33);   // подстриженная трава вне газона
-const matConcrete = flatMat(0xcfc9b4, 0x8f8a78);  // бетонная площадка
+const matConcrete = flatMat(0xd9d4c5, 0x8f8a78);  // холодный светло-серый бетон (F9a)
 const matGravel = flatMat(0xc7b78b, 0x8b7d5c);    // гравийная отсыпка
 const matSeat = toon(0xd9cfb2);      // трибуна: ряд
 const matSeatDark = toon(0xc4b998);  // трибуна: чётный ряд
@@ -1930,11 +1949,13 @@ function propGarden(g, { x = 0, z, w, d }) {
 
 // ---------- шейпы теней окружения ----------
 // Тень коробки: выпуклая оболочка следа и следа, сдвинутого на высоту по солнцу
-function shBox(sink, x, z, w, d, h, yaw = 0) {
+function shBox(sink, x, z, w, d, h, yaw = 0, h0 = 0) {
   const hw = w / 2, hd = d / 2, c = Math.cos(yaw), s = Math.sin(yaw);
   const corner = (u, v) => [x + u * c + v * s, z - u * s + v * c];
   const base = [corner(-hw, -hd), corner(hw, -hd), corner(hw, hd), corner(-hw, hd)];
-  const hull = fsHull(base.concat(base.map(([px, pz]) => [px + shOff.x * h, pz + shOff.y * h])));
+  const shifted = (hh) => base.map(([px, pz]) => [px + shOff.x * hh, pz + shOff.y * hh]);
+  // тень объёма от нижней высоты h0 до h (ящик на ножке даёт два пятна)
+  const hull = fsHull(base.concat(shifted(h0), shifted(h)));
   for (let i = 1; i < hull.length - 1; i++) sink.push(hull[0], hull[i], hull[i + 1]);
 }
 function shDisc(sink, x, z, r, h = 0, n = 16) {
@@ -1983,7 +2004,7 @@ function hipRoofGeo(w, d, roofH) {
   geo.computeVertexNormals();
   return geo;
 }
-function propHouse(g, sink, { x, z, w = 7.2, d = 5.4, h = 3.0, roofH = 1.9, yaw = 0, facade = true, roofMat = matRoof, chimney = true, floors = 1, roof = 'gable-front' }) {
+function propHouse(g, sink, { x, z, w = 7.2, d = 5.4, h = 3.0, roofH = 1.9, yaw = 0, facade = true, roofMat = matRoof, chimney = true, floors = 1, roof = 'gable-front', door = null }) {
   const grp = new THREE.Group();
   grp.position.set(x, 0, z);
   grp.rotation.y = yaw;
@@ -2025,10 +2046,24 @@ function propHouse(g, sink, { x, z, w = 7.2, d = 5.4, h = 3.0, roofH = 1.9, yaw 
     grp.add(outlined(belt));
   }
   if (facade) {
-    // фасад к газону: дверь внизу, окна на каждом этаже
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.95, 0.1), matWoodDark);
-    door.position.set(0, 0.97, d / 2 + 0.02);
-    grp.add(outlined(door));
+    // фасад к газону: дверь (F9a), окна на каждом этаже
+    const dx = (door && isFinite(door.x)) ? door.x : 0;
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.1, 0.08), matDoor);
+    leaf.position.set(dx, 1.05, d / 2 + 0.05);
+    grp.add(outlined(leaf));
+    // наличник 0.08 м вокруг проёма
+    for (const [bx, by, bw, bh] of [[dx - 0.54, 1.1, 0.08, 2.26], [dx + 0.54, 1.1, 0.08, 2.26], [dx, 2.19, 1.16, 0.08]]) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.05), matFence);
+      bar.position.set(bx, by, d / 2 + 0.03);
+      grp.add(outlined(bar));
+    }
+    // ручка и порог
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), matInk);
+    knob.position.set(dx + 0.38, 1.05, d / 2 + 0.11);
+    grp.add(knob);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.12, 0.3), matConcrete);
+    sill.position.set(dx, 0.06, d / 2 + 0.17);
+    grp.add(outlined(sill));
     for (let f = 0; f < floors; f++) {
       const wy = floorH * f + Math.min(floorH * 0.52, 1.55);
       for (const wx of [-w * 0.3, w * 0.3]) {
@@ -2512,7 +2547,8 @@ function propMailbox(g, sink, { x, z, yaw = 0 }) {
   flag.position.set(0.17, 1.3, 0.14);
   grp.add(flag);
   g.add(grp);
-  shBox(sink, x, z, 0.35, 0.5, 1.3, yaw);
+  shBox(sink, x, z, 0.08, 0.08, 1.05, yaw);            // стойка
+  shBox(sink, x, z, 0.45, 0.25, 1.30, yaw, 1.05);      // ящик — отдельным пятном
   return grp;
 }
 
@@ -2585,36 +2621,56 @@ function propGarage(g, sink, r) {
   return grp;
 }
 
-// гараж пригорода: ворота открыты — тёмный проём на лицевой грани и тёмный пол,
-// непроезжие только три стены (задняя и боковые)
+// гараж пригорода: ворота открыты — настоящий проём, внутри темно (F9a)
+const matGarageWall = new THREE.MeshBasicMaterial({ color: 0x3a3027 });
+const matGarageFloor = new THREE.MeshBasicMaterial({ color: 0x4a4238 });
+const matGarageCeil = new THREE.MeshBasicMaterial({ color: 0x2c251e });
 function propGarageOpen(g, sink, { x, z, w, d, wall = 0.2 }) {
   const grp = new THREE.Group();
   grp.position.set(x, 0, z);
   const H = 2.5, t = wall, OPEN_H = 2.2;
+  const iw = w - 2 * t, id = d - 2 * t;
   for (const [bw, bd, bx, bz] of [[w, t, 0, -d / 2 + t / 2], [t, d, -w / 2 + t / 2, 0], [t, d, w / 2 - t / 2, 0]]) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(bw, H, bd), matWall);
     m.position.set(bx, H / 2, bz);
     grp.add(outlined(m));
   }
-  // перемычка над проёмом
+  // перемычка над проёмом: дыра настоящая, чёрной панели больше нет
   const lintel = new THREE.Mesh(new THREE.BoxGeometry(w, H - OPEN_H, t), matWall);
   lintel.position.set(0, OPEN_H + (H - OPEN_H) / 2, d / 2 - t / 2);
   grp.add(outlined(lintel));
-  // крыша
-  const roofMesh = new THREE.Mesh(sideGableRoofGeo(w, d, 0.9), matRoofOut);
-  roofMesh.position.y = H;
-  grp.add(outlined(roofMesh));
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.12, 0.24), matRidgeOut);
-  ridge.position.set(0, H + 0.92, 0);
-  grp.add(outlined(ridge));
-  // тёмный пол внутри и тёмный проём на лицевой грани
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w - 2 * t, d - 2 * t), matOpening);
+  // внутренние грани стен, пол и потолок — тёмные, чтобы проём читался глубиной
+  const inPlane = (pw, ph, px, py, pz, ry, mat) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), mat);
+    m.position.set(px, py, pz);
+    m.rotation.y = ry;
+    grp.add(m);
+  };
+  inPlane(iw, H, 0, H / 2, -d / 2 + t + 0.002, 0, matGarageWall);
+  inPlane(id, H, -w / 2 + t + 0.002, H / 2, 0, Math.PI / 2, matGarageWall);
+  inPlane(id, H, w / 2 - t - 0.002, H / 2, 0, -Math.PI / 2, matGarageWall);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(iw, id), matGarageFloor);
   floor.rotation.x = -Math.PI / 2;
-  floor.position.y = 0.004;
+  floor.position.y = 0.006;
   grp.add(floor);
-  const hole = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.6, OPEN_H), matOpening);
-  hole.position.set(0, OPEN_H / 2, d / 2 + 0.012);
-  grp.add(hole);
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(iw, id), matGarageCeil);
+  ceil.rotation.x = Math.PI / 2;
+  ceil.position.y = 2.2;
+  grp.add(ceil);
+  // поднятая подъёмная дверь: панель под потолком у входа, видна снизу через проём
+  const upDoor = new THREE.Mesh(new THREE.BoxGeometry(w - 0.3, 0.05, 2.0), matWall);
+  upDoor.position.set(0, 2.34, d / 2 - 1.0);
+  grp.add(outlined(upDoor));
+  // односкатная крыша: высокий край у стены дома, скат наружу, свес 0.3 с трёх сторон и 0 у дома
+  const hx = (plot.house && plot.house.x > x) ? 1 : -1;
+  const hiY = H + 0.6, loY = H + 0.05;
+  const xHi = hx * (w / 2), xLo = -hx * (w / 2 + 0.3);
+  const len = Math.abs(xLo - xHi);
+  const ang = Math.atan2(hiY - loY, len);
+  const roofMesh = new THREE.Mesh(new THREE.BoxGeometry(len, 0.12, d + 0.6), matRoofOut);
+  roofMesh.rotation.z = hx * ang;
+  roofMesh.position.set((xHi + xLo) / 2, (hiY + loY) / 2, 0);
+  grp.add(outlined(roofMesh));
   g.add(grp);
   shBox(sink, x, z, w, d, H + 0.7);
   return grp;
@@ -2698,9 +2754,11 @@ function buildSuburb(g, sink) {
   // дом
   if (P.house) {
     const fl = P.house.floors || 1;
+    const px = P.porch ? (P.porch.steps_x != null ? P.porch.steps_x : P.porch.x) : P.house.x;
     propHouse(g, sink, { x: P.house.x, z: P.house.z, w: P.house.w, d: P.house.d,
       h: fl >= 2 ? 5.8 : 3.0, roofH: P.house.roof === 'hip' ? 2.2 : 1.9,
-      roof: P.house.roof || 'gable-front', floors: fl, facade: true });
+      roof: P.house.roof || 'gable-front', floors: fl, facade: true,
+      door: { x: px - P.house.x } });
   }
   for (const ga of (P.garages || [])) propGarageOpen(g, sink, ga);
   if (P.porch) {
@@ -2751,16 +2809,27 @@ function propMarkings(g, P) {
       uSpotR: { value: M.center_spot_r },
       uPenaltySpotR: { value: M.penalty_spot_r },
       uAlpha: { value: 0.92 },
+      // маска среза — те же юниформы, что у газона (F9a): на нескошенном разметка тусклее
+      uMask: groundUniforms.uMask,
+      uMaskRect: groundUniforms.uMaskRect,
+      uMaskTexel: groundUniforms.uMaskTexel,
     },
     vertexShader: /* glsl */`
       varying vec2 vP;
+      varying vec3 vWorld;
       void main() {
         vP = position.xy;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorld = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: /* glsl */`
       precision highp float;
       varying vec2 vP;
+      varying vec3 vWorld;
+      uniform sampler2D uMask;
+      uniform vec4 uMaskRect;
+      uniform vec2 uMaskTexel;
       uniform vec2 uPitch;
       uniform vec2 uPenalty;
       uniform vec2 uGoalArea;
@@ -2772,6 +2841,18 @@ function propMarkings(g, P) {
       uniform float uPenaltySpotR;
       uniform float uAlpha;
 
+      float hash21(vec2 p) {
+        p = fract(p * vec2(234.34, 435.345));
+        p += dot(p, p + 34.23);
+        return fract(p.x * p.y);
+      }
+      // гладкий шум для изъеденной кромки линии на нескошенном
+      float vnoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+                   mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x), u.y);
+      }
       float sdBox(vec2 p, vec2 b) {
         vec2 q = abs(p) - b;
         return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
@@ -2802,8 +2883,13 @@ function propMarkings(g, P) {
           float inside = step(p.x * sx, h.x) * step(p.y * sz, h.y);
           d = min(d, mix(1e6, ca, inside));
         }
+        // маска среза: трава закрывает краску на нескошенном
+        vec2 muv = vec2((vWorld.x - uMaskRect.x) / uMaskRect.z, (uMaskRect.y - vWorld.z) / uMaskRect.w);
+        float mowed = smoothstep(0.45, 0.55, texture2D(uMask, clamp(muv, 0.0, 1.0)).r);
+        float hwEff = uLine * mix(0.75 + 0.25 * vnoise(vWorld.xz * 14.0), 1.0, mowed);
         float aa = max(fwidth(d), 0.0015);
-        float a = 1.0 - smoothstep(uLine - aa, uLine + aa, d);
+        float a = 1.0 - smoothstep(hwEff - aa, hwEff + aa, d);
+        a *= mix(0.45, 1.0, mowed);
         // точки: центральная и 11-метровые — заливкой
         float c0 = length(p);
         a = max(a, 1.0 - smoothstep(uSpotR - aa, uSpotR + aa, c0));
@@ -3297,38 +3383,43 @@ function buildFenceInto(g, fx, fz, gate) {
     for (const gx of [gate.x0, gate.x1]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.12, 0.16), matFence);
       post.position.set(gx, 0.53, fz);
-      g.add(post);
+      g.add(outlined(post));
       const cap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.24), matFence);
       cap.position.set(gx, 1.12, fz);
-      g.add(cap);
+      g.add(outlined(cap));
     }
   }
   const fenceMesh = new THREE.InstancedMesh(picketGeo, matFence, picketPos.length);
+  // контур всех штакетин одним инстанс-мешем — 1 draw call на весь забор
+  const fenceOutline = new THREE.InstancedMesh(picketGeo, matOutlineInst, picketPos.length);
   picketPos.forEach(([x, z, ry], i) => {
     _e.set(0, ry, 0); _q.setFromEuler(_e); _v.set(x, 0, z);
     _m4.compose(_v, _q, _s);
     fenceMesh.setMatrixAt(i, _m4);
+    fenceOutline.setMatrixAt(i, _m4);
   });
   fenceMesh.instanceMatrix.needsUpdate = true;
+  fenceOutline.instanceMatrix.needsUpdate = true;
   fenceMesh.position.y = -0.03;
-  g.add(fenceMesh);
+  fenceOutline.position.y = -0.03;
+  g.add(fenceMesh, fenceOutline);
 
   const rails = new THREE.Group();
   const railPiece = (x0, x1, y, z) => {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(x1 - x0), 0.07, 0.05), matFence);
     rail.position.set((x0 + x1) / 2, y, z);
-    rails.add(rail);
+    rails.add(outlined(rail));
   };
   for (const y of [0.25, 0.6]) {
     railPiece(-fx - 0.07, gate ? gate.x0 : fx + 0.07, y, fz);
     if (gate) railPiece(gate.x1, fx + 0.07, y, fz);
     const back = new THREE.Mesh(new THREE.BoxGeometry(fx * 2 + 0.14, 0.07, 0.05), matFence);
     back.position.set(0, y, -fz);
-    rails.add(back);
+    rails.add(outlined(back));
     for (const sx of [fx, -fx]) {
       const side = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, fz * 2 + 0.14), matFence);
       side.position.set(sx, y, 0);
-      rails.add(side);
+      rails.add(outlined(side));
     }
   }
   rails.position.y = -0.03;
@@ -4203,7 +4294,9 @@ function closeMenu() {
   const dist = lawnDistance(state.x, state.z);   // считаем заново: телепорт не обновляет кэш
   offLawnDist = dist;
   menu.armed = plot.kind === 'suburb' ? false : dist < OFF_LAWN_M;   // снова true — когда вышел из зон
-  // закрыл меню вне газона — разворачиваем косилку к ближней кромке газона
+  // ушёл с газона (зона меню или дальше OFF_LAWN_M) — плавно возвращаем во двор
+  if (menuZoneAt(state.x, state.z) || dist > OFF_LAWN_M) { returnToYard(); return; }
+  // закрыл меню у кромки — разворачиваем косилку к ближней кромке газона
   if (dist > 0.6) {
     let bx = 0, bz = 0, bd = 1e9;
     for (const L of LAWNS) {
@@ -4245,7 +4338,7 @@ menuEl.addEventListener('click', e => {
   }
   if (act === 'go') {
     const i = Number(btn.closest('.row').dataset.plot);
-    if (i !== plotIndex) { applyPlot(i); menuSel = -1; closeMenu(); }
+    if (i !== plotIndex) plotSwitch(i);
     return;
   }
   if (act === 'reset') {
@@ -4266,18 +4359,63 @@ menuEl.addEventListener('click', e => {
 
 document.getElementById('menuBtn').addEventListener('click', () => (menu.open ? closeMenu() : openMenu('button')));
 
-// телепорт на другой участок: кремовая вспышка, новый участок проявляется
-function plotFlash() {
-  const el = document.getElementById('fade');
-  if (!el) return;
-  el.style.transition = 'none';
-  el.style.opacity = '1';
-  setTimeout(() => {
-    el.style.transition = 'opacity .34s ease-out';
-    el.style.opacity = '0';
-  }, 60);
-  // страховка: в фоновой вкладке переход может не доиграть — гасим принудительно
-  setTimeout(() => { el.style.transition = 'none'; el.style.opacity = '0'; }, 700);
+// переходы (F9b): затемнение до кремового → смена → проявление
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let transitionBusy = false;
+const fadeEl = document.getElementById('fade');
+function fadeTo(op, ms, ease = 'ease-in') {
+  return new Promise(res => {
+    if (!fadeEl) { res(); return; }
+    fadeEl.style.transition = `opacity ${ms}ms ${ease}`;
+    void fadeEl.offsetWidth;                 // сброс перехода
+    fadeEl.style.opacity = String(op);
+    setTimeout(res, ms + 20);
+  });
+}
+function plotSwitch(index) {
+  if (transitionBusy) return;
+  if (index === plotIndex) { closeMenu(); return; }
+  transitionBusy = true;
+  closeMenu();
+  (async () => {
+    await fadeTo(1, reduceMotion ? 150 : 350, 'ease-in');
+    applyPlot(index);
+    renderFrame();
+    await fadeTo(0, reduceMotion ? 150 : 500, 'ease-out');
+    transitionBusy = false;
+  })();
+}
+// ближайшая точка газона, сдвинутая внутрь на 0.8 м
+function nearestLawnPoint() {
+  let best = null;
+  for (const L of LAWNS) {
+    const x = THREE.MathUtils.clamp(state.x, L.x - L.w / 2 + 0.8, L.x + L.w / 2 - 0.8);
+    const z = THREE.MathUtils.clamp(state.z, L.z - L.d / 2 + 0.8, L.z + L.d / 2 - 0.8);
+    const d = Math.hypot(x - state.x, z - state.z);
+    if (!best || d < best.d) best = { x, z, d, L };
+  }
+  return best;
+}
+function returnToYard() {
+  if (transitionBusy) return;
+  transitionBusy = true;
+  (async () => {
+    await fadeTo(1, reduceMotion ? 150 : 250, 'ease-in');
+    const t = nearestLawnPoint();
+    if (t) {
+      state.x = t.x; state.z = t.z; state.speed = 0;
+      state.heading = Math.atan2(t.L.x - t.x, t.L.z - t.z);   // смотрит к центру ближайшего газона
+      offLawnDist = lawnDistance(state.x, state.z);
+      mowGuide = null; guidePause = 0; prevBlade = null;
+      stampHere();
+      reinitGait();
+      syncVisuals(0.016);
+      renderFrame();
+    }
+    menu.armed = true;                       // снова уйдёшь со двора — снова откроется
+    await fadeTo(0, reduceMotion ? 150 : 350, 'ease-out');
+    transitionBusy = false;
+  })();
 }
 
 function applyPlot(index) {
@@ -4313,7 +4451,6 @@ function applyPlot(index) {
   updateProgress(true);
   refreshMenu();
   menu.armed = true;
-  plotFlash();
   plotApplied = true;
 }
 
@@ -4325,6 +4462,8 @@ const KEYMAP = {
   ArrowRight: 'right', KeyD: 'right',
 };
 addEventListener('keydown', e => {
+  if (startPending) { startGame(); if (e.code === 'Space' || e.code === 'Enter') e.preventDefault(); return; }
+  if (transitionBusy) return;
   // если фокус остался на кнопке HUD, пробел нажал бы её вместо пуска
   const ae = document.activeElement;
   if (ae && ae.tagName === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter')) ae.blur();
@@ -4409,7 +4548,7 @@ function sampleBladeMask() {
 
 const SFX = (() => {
   const DIR = 'assets/sounds/game/';
-  const OLD = { start: 'assets/sounds/petrol_start.mp3', stop: 'assets/sounds/petrol_stop.mp3' };
+  const OLD = { stop: 'assets/sounds/petrol_stop.mp3' };   // start — новый короткий файл ниже
   const buf = { start: null, stop: null };
   const loops = {};                // motor_idle/birds/suburb → { buf, loopStart, loopEnd }
   const status = { ready: false, error: null, format: null, idle: false, starts: 0, muted: false,
@@ -4417,7 +4556,7 @@ const SFX = (() => {
   let ctx = null, master = null, motorBus = null, natureBus = null, natureFade = null;
   let motorSrc = null, motorGain = null;
   let birdSrc = null, suburbSrc = null;
-  let loading = null, startTimer = 0, natureOn = false;
+  let loading = null, startTimer = 0, natureOn = false, startAt = 0;
   let volMotor = 1, volNature = 0.7;
   const VOL_IDLE = 0.80, VOL_DRIVE = 1.00;
   readVols();
@@ -4475,6 +4614,10 @@ const SFX = (() => {
           if (r.ok) buf[k] = await ctx.decodeAudioData(await r.arrayBuffer());
         } catch (e) { /* без пуска/остановки игра всё равно работает */ }
       }
+      try {
+        const r = await fetch(DIR + 'start.' + fmt);     // короткий пуск (F9b)
+        if (r.ok) buf.start = await ctx.decodeAudioData(await r.arrayBuffer());
+      } catch (e) { /* без пуска игра работает */ }
       status.ready = !!loops.motor_idle;
       if (!status.ready) throw new Error('нет motor_idle');
     })().catch(e => { status.error = String((e && e.message) || e); });
@@ -4502,7 +4645,7 @@ const SFX = (() => {
     if (!node) return;
     const t = ctx.currentTime;
     node.g.gain.setValueAtTime(0.0001, t);
-    node.g.gain.setTargetAtTime(VOL_IDLE, t, 0.5);
+    node.g.gain.setTargetAtTime(VOL_IDLE, t, 0.35 / 3);   // кроссфейд ~0.35 с
     motorSrc = node.src; motorGain = node.g;
     status.idle = true;
   }
@@ -4551,7 +4694,12 @@ const SFX = (() => {
     stopMotorLoop(0.08);
     playOne('start', 0.6);
     status.starts++;
-    startTimer = setTimeout(() => { startMotorLoop(); }, Math.max(200, ((buf.start ? buf.start.duration : 1.2) - 0.45) * 1000));
+    // холостой подхватываем через 0.9 с после начала пуска, кроссфейд 0.35 с
+    startAt = performance.now();
+    startTimer = setTimeout(() => {
+      startMotorLoop();
+      status.idleMs = Math.round(performance.now() - startAt);
+    }, 900);
   }
   function playStop() {
     clearTimeout(startTimer);
@@ -4583,6 +4731,8 @@ const SFX = (() => {
     suspend() { if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); status.ctx = ctx ? ctx.state : ''; },
     resume() { if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {}); status.ctx = ctx ? ctx.state : ''; },
     // прогрев на первом жесте: контекст, декодирование, фон
+    // декодирование разрешено и до жеста (контекст просто «suspended») — грузим сразу при загрузке
+    preload() { try { ensure(); } catch (e) { /* без звука игра работает молча */ } },
     prime() {
       if (!ensure()) return;
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -4616,6 +4766,7 @@ const SFX = (() => {
   };
 })();
 
+SFX.preload();                     // к нажатию Start звуки уже раскодированы
 engineEl.addEventListener('click', () => { setEngine(!motor.on); engineEl.blur(); });
 
 // звук: вкл/выкл рядом с двигателем
@@ -4702,7 +4853,32 @@ function tick(now) {
   if (!window.__READY) window.__READY = true;
 }
 
+// ---------- стартовый экран (F9b) ----------
+// Браузер не даёт звук до первого касания: пока карточка висит, мотор заглушён,
+// а игра уже отрисована за затемнением. Любой жест — старт.
+const startEl = document.getElementById('start');
+let startPending = !!startEl;
+function startGame() {
+  if (!startPending) return;
+  startPending = false;
+  SFX.prime();                                  // контекст + декодирование + фон
+  if (startEl) {
+    startEl.classList.add('gone');
+    setTimeout(() => startEl.remove(), 600);
+  }
+  setTimeout(() => setEngine(true), 300);       // пуск со звуком, после жеста
+}
+if (startEl) {
+  const btn = document.getElementById('startBtn');
+  if (btn) btn.addEventListener('click', e => { e.stopPropagation(); startGame(); });
+  startEl.addEventListener('pointerdown', () => startGame());
+  window.addEventListener('keydown', () => startGame(), true);
+  // пока карточка на экране — мотор выключен (заглушён), хотя игра рисуется
+  motor.on = false;
+  motor.crank = 1;
+}
 applyPlot(0);
+if (startEl) updateEngineUI();
 requestAnimationFrame(tick);
 
 // ---------- хуки для приёмки ----------

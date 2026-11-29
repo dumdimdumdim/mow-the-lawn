@@ -139,6 +139,24 @@
   }
   @media (pointer:coarse) { #menu .hintkeys { display:none; } }
   @media (prefers-reduced-motion: reduce) { #menu .backdrop, #menu .panel { animation:none !important; } }
+
+  /* переходы между участками и возврат во двор (F9b) */
+  #fade { position:fixed; inset:0; z-index:30; background:#fdefb1; opacity:0; pointer-events:none; }
+
+  /* стартовый экран (F9b) */
+  #start { position:fixed; inset:0; z-index:40; display:grid; place-items:center;
+    background:rgba(16,20,7,.35); transition:opacity .4s ease-out; }
+  #start.gone { opacity:0; pointer-events:none; }
+  #start .card { width:min(360px, 86vw); background:#fef4b9; border:2px solid #101407; border-radius:18px;
+    box-shadow:0 10px 0 rgba(16,20,7,.18); padding:22px 22px 18px; text-align:center;
+    display:flex; flex-direction:column; gap:10px; color:#101407; }
+  #start .t { font-size:28px; font-weight:800; letter-spacing:.01em; }
+  #start .s { font-size:15px; font-weight:600; color:#4a4830; margin-top:-2px; }
+  #start .go { height:56px; margin-top:6px; border-radius:14px; border:2px solid #101407; background:#fcb715;
+    font:inherit; font-size:18px; font-weight:800; color:#101407; cursor:pointer; width:100%; }
+  #start .k { font-size:12px; font-weight:600; color:#5c5a3c; }
+  @media (pointer:coarse) { #start .k { display:none; } }
+  #start button:focus-visible { outline:3px solid #2f8f3f; outline-offset:2px; }
 </style>
 <script type="importmap">
 { "imports": { "three": "../vendor/three/three.module.js" } }
@@ -147,6 +165,14 @@
 <body>
 <div id="grain"></div>
 <div id="fade"></div>
+<div id="start" role="dialog" aria-modal="true" aria-labelledby="startTitle">
+  <div class="card">
+    <div class="t" id="startTitle">Lawnditation</div>
+    <div class="s">Mow the lawn. Think about nothing.</div>
+    <button type="button" class="go" id="startBtn">Start</button>
+    <div class="k">or press any key</div>
+  </div>
+</div>
 <div id="hud-left">
 <button id="engine" class="chip" aria-pressed="true"><span class="dot"></span><span class="label">Engine: on</span></button>
 <button id="mute" class="chip" aria-pressed="false" title="Sound">
