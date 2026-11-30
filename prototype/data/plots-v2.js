@@ -77,9 +77,23 @@ export default [
    "from_x": -7.5,
    "to_x": 4.1,
    "gap": "driveway",
-   "gates": []
+   "gates": [
+    {
+     "x": -0.6,
+     "w": 1.4,
+     "open": false
+    }
+   ]
   },
-  "menu_zones": [],
+  "menu_zones": [
+   {
+    "kind": "left the yard (sidewalk, verge, street)",
+    "x": 0,
+    "z": 14.95,
+    "w": 55.0,
+    "d": 11.1
+   }
+  ],
   "porch": {
    "x": -0.5999999999999999,
    "z": 0.6000000000000001,
