@@ -208,12 +208,13 @@ function innerFenceSpans() {
   const P = plot, zf = P.lines.house_front, dr = P.drive;
   const hw = P.house.w / 2, xl = P.house.x - hw, xr = P.house.x + hw;
   const dx0 = dr.x - dr.w / 2, dx1 = dr.x + dr.w / 2;
-  // F11: левый проход убран — сплошной штакетник от бокового забора до стены дома;
-  // справа остаётся открытый проём подъездной дорожки
+  // оба прохода закрыты: сплошной штакетник от боковых заборов до стен дома,
+  // справа — поперёк подъездной дорожки (сад за домом только для взгляда)
+  void dx0; void dx1;
   return {
     z: zf,
-    spans: [[-P.w / 2, xl], [xr, dx0], [dx1, P.w / 2]],
-    gates: [{ x0: dx0, x1: dx1, open: false }],
+    spans: [[-P.w / 2, xl], [xr, P.w / 2]],
+    gates: [],
   };
 }
 
