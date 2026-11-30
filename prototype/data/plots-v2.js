@@ -33,9 +33,9 @@ export default [
   "garages": [],
   "drive": {
    "x": 5.6,
-   "z": 2.0,
+   "z": 6.0,
    "w": 3.0,
-   "d": 21.0,
+   "d": 13.0,
    "surface": "concrete"
   },
   "walks": [
@@ -94,6 +94,20 @@ export default [
     "d": 11.1
    }
   ],
+  "gravel": [
+   {
+    "x": -5.75,
+    "z": 0.4,
+    "w": 2.3000000000000007,
+    "d": 1.8
+   },
+   {
+    "x": 3.75,
+    "z": 0.4,
+    "w": 0.6999999999999997,
+    "d": 1.8
+   }
+  ],
   "porch": {
    "x": -0.5999999999999999,
    "z": 0.6000000000000001,
@@ -105,18 +119,25 @@ export default [
    "steps_x": -0.6,
    "steps_w": 1.4
   },
-  "beds": [
+  "beds": [],
+  "inner_beds": [
    {
-    "x": -5.75,
-    "z": 0.6000000000000001,
-    "w": 2.3000000000000007,
-    "d": 2.2
+    "x": 5.299999999999999,
+    "z": -8.3,
+    "w": 2.8,
+    "d": 1.2000000000000002
    },
    {
-    "x": 3.75,
-    "z": 0.6000000000000001,
-    "w": 0.6999999999999997,
-    "d": 2.2
+    "x": 5.299999999999999,
+    "z": -5.300000000000001,
+    "w": 2.8,
+    "d": 1.2000000000000002
+   },
+   {
+    "x": 5.299999999999999,
+    "z": -2.3,
+    "w": 2.8,
+    "d": 1.2
    }
   ],
   "trees": [
@@ -418,20 +439,13 @@ export default [
     "d": 1.8
    },
    {
-    "x": 2.5500000000000003,
+    "x": 2.25,
     "z": -0.2,
-    "w": 5.500000000000001,
+    "w": 4.9,
     "d": 0.6
    }
   ],
   "trees": [
-   {
-    "x": -5.5,
-    "z": 5.3,
-    "canopy": 3.2,
-    "trunk": 0.3,
-    "name": "front yard maple"
-   },
    {
     "x": 2.5,
     "z": 12.0,
@@ -440,14 +454,7 @@ export default [
     "name": "street tree"
    }
   ],
-  "holes": [
-   {
-    "x": -5.5,
-    "z": 5.3,
-    "r": 0.55,
-    "kind": "mulch ring"
-   }
-  ],
+  "holes": [],
   "bushes": [
    {
     "x": -8.4,
@@ -499,7 +506,7 @@ export default [
    "z": 8.7,
    "heading": 1.5707963267948966
   },
-  "mow_area_m2": 115,
+  "mow_area_m2": 116,
   "mow_minutes_at_1_3": 4,
   "neighbors": [
    {
@@ -760,7 +767,7 @@ export default [
    "name": "covered porch",
    "covered": true,
    "railing": false,
-   "steps_x": -0.7,
+   "steps_x": 1.0,
    "steps_w": 1.6
   },
   "beds": [
@@ -785,20 +792,6 @@ export default [
   ],
   "trees": [
    {
-    "x": 4.5,
-    "z": 5.75,
-    "canopy": 4.6,
-    "trunk": 0.45,
-    "name": "front yard oak"
-   },
-   {
-    "x": -8.0,
-    "z": 7.25,
-    "canopy": 1.8,
-    "trunk": 0.18,
-    "name": "ornamental tree in island bed"
-   },
-   {
     "x": -12.0,
     "z": 14.75,
     "canopy": 2.8,
@@ -814,12 +807,6 @@ export default [
    }
   ],
   "holes": [
-   {
-    "x": 4.5,
-    "z": 5.75,
-    "r": 0.75,
-    "kind": "mulch ring"
-   },
    {
     "x": -8.0,
     "z": 7.25,
@@ -898,7 +885,7 @@ export default [
    "z": 7.75,
    "heading": 1.5707963
   },
-  "mow_area_m2": 253,
+  "mow_area_m2": 255,
   "mow_minutes_at_1_3": 8,
   "neighbors": [
    {

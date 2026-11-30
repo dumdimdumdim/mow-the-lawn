@@ -1124,7 +1124,7 @@ function ensureArmReach() {
 // Разворот на месте крутит heading самой косилки (позиция не меняется).
 // Фигура всегда позади рукоятки (CHAR_BACK по heading) и в мире идёт по дуге
 // радиуса CHAR_BACK вокруг центра косилки; руки остаются на грипе.
-const PIVOT_RATE = 0.75;               // рад/с разворота косилки на месте
+const PIVOT_RATE = 1.0;                // рад/с разворота косилки на месте (F12: на треть быстрее)
 const PIVOT_OFF = 0;                   // точка разворота позади центра косилки, м
 const HIP_Y = 0.88;                    // высота бедра в локальных координатах фигуры
 const THIGH_L = 0.46, SHIN_L = 0.42;   // звенья IK: бедро→колено, колено→лодыжка
@@ -1793,12 +1793,40 @@ function pushOutOf(o, px, pz, r, hint) {
 // коллизии косилки: деку (круг DECK_R у центра) и человека (круг PERSON_R у
 // манекена в CHAR_BACK позади по heading); три прохода — угол не выпихивает
 // обратно в соседнее препятствие
+// корпус косилки — прямоугольник 0.56×0.74: проверяем его OBB против
+// осевых коробок (заборы, стены), иначе на диагоналях углы деки проходят сквозь штакетник
+const DECK_HW = 0.28, DECK_HL = 0.37;
+function deckVsBox(o) {
+  if (!o.w || !o.d) return null;
+  const ux = Math.sin(state.heading), uz = Math.cos(state.heading);
+  const vx = Math.cos(state.heading), vz = -Math.sin(state.heading);
+  const dx = state.x - o.x, dz = state.z - o.z;
+  const hw = o.w / 2, hd = o.d / 2;
+  const rX = Math.abs(ux) * DECK_HL + Math.abs(vx) * DECK_HW;
+  const rZ = Math.abs(uz) * DECK_HL + Math.abs(vz) * DECK_HW;
+  const ox = hw + rX - Math.abs(dx), oz = hd + rZ - Math.abs(dz);
+  if (ox <= 0 || oz <= 0) return null;
+  const pu = Math.abs(dx * ux + dz * uz), puR = DECK_HL + hw * Math.abs(ux) + hd * Math.abs(uz);
+  const ou = puR - pu;
+  if (ou <= 0) return null;
+  const pv = Math.abs(dx * vx + dz * vz), pvR = DECK_HW + hw * Math.abs(vx) + hd * Math.abs(vz);
+  const ov = pvR - pv;
+  if (ov <= 0) return null;
+  let best = { d: ox, ax: Math.sign(dx) || 1, az: 0 };
+  if (oz < best.d) best = { d: oz, ax: 0, az: Math.sign(dz) || 1 };
+  if (ou < best.d) { const sgn = Math.sign(dx * ux + dz * uz) || 1; best = { d: ou, ax: ux * sgn, az: uz * sgn }; }
+  if (ov < best.d) { const sgn = Math.sign(dx * vx + dz * vz) || 1; best = { d: ov, ax: vx * sgn, az: vz * sgn }; }
+  return [best.ax * best.d, best.az * best.d];
+}
+
 function resolveObstacles() {
   const sx = Math.sin(state.heading) * CHAR_BACK, cz = Math.cos(state.heading) * CHAR_BACK;
   for (let pass = 0; pass < 5; pass++) {
     for (const o of OBSTACLES) {
       const c = pushOutOf(o, state.x, state.z, DECK_R);
       if (c) { state.x += c[0]; state.z += c[1]; }
+      const ob = deckVsBox(o);                       // прямоугольник деки
+      if (ob) { state.x += ob[0]; state.z += ob[1]; }
     }
     for (const o of OBSTACLES) {
       const c = pushOutOf(o, state.x - sx, state.z - cz, PERSON_R, [state.x - o.x, state.z - o.z]);
@@ -2308,20 +2336,20 @@ function propHouse(g, sink, { x, z, w = 7.2, d = 5.4, h = 3.0, roofH = 1.9, yaw 
     // фасад к газону: дверь (F9a), окна на каждом этаже
     const dx = (door && isFinite(door.x)) ? door.x : 0;
     const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.0, 2.1, 0.08), matDoor);
-    leaf.position.set(dx, 1.05, d / 2 + 0.05);
+    leaf.position.set(dx, 1.05, d / 2 + 0.19);      // снаружи скруглённого корпуса (F12)
     grp.add(outlined(leaf));
     // наличник 0.08 м вокруг проёма
     for (const [bx, by, bw, bh] of [[dx - 0.54, 1.1, 0.08, 2.26], [dx + 0.54, 1.1, 0.08, 2.26], [dx, 2.19, 1.16, 0.08]]) {
       const bar = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.05), matFence);
-      bar.position.set(bx, by, d / 2 + 0.03);
+      bar.position.set(bx, by, d / 2 + 0.21);
       grp.add(outlined(bar));
     }
     // ручка и порог
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), matInk);
-    knob.position.set(dx + 0.38, 1.05, d / 2 + 0.11);
+    knob.position.set(dx + 0.38, 1.05, d / 2 + 0.25);
     grp.add(knob);
     const sill = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.12, 0.3), matConcrete);
-    sill.position.set(dx, 0.06, d / 2 + 0.17);
+    sill.position.set(dx, 0.06, d / 2 + 0.26);
     grp.add(outlined(sill));
     for (let f = 0; f < floors; f++) {
       const wy = floorH * f + Math.min(floorH * 0.52, 1.55);
@@ -3039,8 +3067,20 @@ function buildSuburb(g, sink) {
   // покрытия участка
   if (P.drive) propFlat(g, P.drive.w, P.drive.d, P.drive.x, P.drive.z, matConcrete, 0.012);
   for (const wk of (P.walks || [])) propFlat(g, wk.w, wk.d, wk.x, wk.z, matConcrete, 0.011);
+  for (const r of (P.gravel || [])) propGravel(g, r);            // отсыпка по фасаду
   for (const b of (P.beds || [])) {
     if (b.w && b.d) propFlat(g, b.w, b.d, b.x, b.z, matSoil, 0.006);
+  }
+  // грядки за внутренним забором (вместо продолжения дорожки)
+  for (const b of (P.inner_beds || [])) {
+    propFlat(g, b.w, b.d, b.x, b.z, matSoil, 0.006);
+    for (const [dx, dz, w, d] of [[0, b.d / 2, b.w, 0.06], [0, -b.d / 2, b.w, 0.06],
+                                  [b.w / 2, 0, 0.06, b.d], [-b.w / 2, 0, 0.06, b.d]]) {
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, d), matWood);
+      edge.position.set(b.x + dx, 0.07, b.z + dz);
+      g.add(outlined(edge));
+    }
+    for (const px of [-b.w / 4, b.w / 4]) propBush(g, sink, { x: b.x + px, z: b.z, s: 0.4 });
   }
   // лунки и клумбы: диск мульчи и тонкое кольцо-бортик
   for (const h of (P.holes || [])) {
@@ -4444,6 +4484,32 @@ function buildProgressRegion() {
 }
 buildProgressRegion();
 const progressEl = document.getElementById('menuPct');   // процент живёт в шапке меню
+// ---------- экран «готово» (F12) ----------
+const doneEl = document.getElementById('done');
+const doneSub = document.getElementById('doneSub');
+const NEXT_YARD = { 2: 1, 1: 0, 0: 3, 3: 2 };           // Small → Medium → Big → Stadium → Small
+let doneShown = false;
+let plotStartedAt = performance.now();
+function hideDone() { if (doneEl) doneEl.classList.remove('show'); }
+function resetDone() { doneShown = false; plotStartedAt = performance.now(); hideDone(); }
+function showDone() {
+  if (doneShown || !doneEl || menu.open || startPending) return;
+  doneShown = true;
+  const mins = Math.max(1, Math.round((performance.now() - plotStartedAt) / 60000));
+  if (doneSub) doneSub.textContent = `${plot.name} · ${mins} min`;
+  doneEl.classList.add('show');
+}
+if (doneEl) {
+  doneEl.addEventListener('click', e => {
+    if (e.target === doneEl) { hideDone(); return; }
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const act = btn.dataset.act;
+    if (act === 'keep') hideDone();
+    else if (act === 'next') { hideDone(); plotSwitch(NEXT_YARD[plotIndex] ?? 0); }
+    else if (act === 'again') { hideDone(); resetDone(); reset(); doneShown = false; }
+  });
+}
 let lastProgress = '';
 // маска одна на все участки: в прогресс берём прямоугольник текущего газона
 function drawMaskToProgress() {
@@ -4467,7 +4533,8 @@ function updateProgress(force) {
   const n = Math.round(f * MOW_PIXELS);
   let label;
   if (n === 0) label = '0';
-  else if (n >= MOW_PIXELS) label = '100';
+  // 99.5% — уже «всё»: охота за последними одинокими пикселями не медитация
+  else if (n >= MOW_PIXELS * 0.995) label = '100';
   else if (f * 100 < 1) label = '<1';
   else label = String(Math.floor(f * 100));
   const txt = `${label}% mowed`;
@@ -4475,6 +4542,7 @@ function updateProgress(force) {
     if (progressEl) progressEl.textContent = txt;
     lastProgress = txt;
   }
+  if (label === '100') showDone();
 }
 
 // ---------- меню (F7) ----------
@@ -4768,6 +4836,7 @@ function applyPlot(index) {
   updateProgress(true);
   refreshMenu();
   menu.armed = true;
+  resetDone();
   plotApplied = true;
 }
 
@@ -5170,110 +5239,39 @@ function tick(now) {
   if (!window.__READY) window.__READY = true;
 }
 
-// ---------- стартовый экран с выбором участка (F11) ----------
-// Браузер не даёт звук до первого касания: пока карточка висит, мотор заглушён,
-// а игра уже отрисована за затемнением. Выбор участка — карточками, Enter — старт.
+// ---------- стартовый экран и вход в игру (F11/F12) ----------
+// Карточки участков и загрузочный слой живут в index.html (видны до загрузки модуля);
+// модуль читает выбор из window.__BOOT и входит в игру через enterGame(i).
 const startEl = document.getElementById('start');
-const startPlotsEl = document.getElementById('startPlots');
+const BOOT = window.__BOOT || { pick: 2, chosen: false };
 let startPending = !!startEl;
-const START_ORDER = [2, 1, 0, 3];                       // Small → Medium → Big → Stadium
-const START_TIME = { 2: '~5 min', 1: '~10 min', 0: '~20 min', 3: 'endless' };
-let startPick = 2;
-try {
-  const saved = parseInt(localStorage.getItem('lawn.plot'), 10);
-  if (isFinite(saved) && PLOTS[saved]) startPick = saved;
-} catch (e) { /* приватный режим — Small */ }
-function renderPick() {
-  if (!startPlotsEl) return;
-  for (const btn of startPlotsEl.children) {
-    const i = Number(btn.dataset.plot);
-    btn.classList.toggle('sel', i === startPick);
-    btn.setAttribute('aria-selected', String(i === startPick));
-  }
-}
-// иконки участков на стартовом экране: тушь 2px + цвета игры (крыша, стены, газон)
-const INK = 'stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"';
-const START_ICON = {
-  2: `<svg viewBox="0 0 48 36" aria-hidden="true"><path d="M3 32h42" ${INK} fill="none"/>
-    <rect x="4" y="27" width="40" height="5" fill="#8fbf3a" stroke="none"/>
-    <path d="M14 27V17h20v10z" fill="#f3e2b0" ${INK}/><path d="M11 18l13-9 13 9z" fill="#c8502f" ${INK}/>
-    <path d="M22 27v-6h4v6" fill="#7a5a3a" ${INK}/><path d="M3 32h42" ${INK} fill="none"/></svg>`,
-  1: `<svg viewBox="0 0 48 36" aria-hidden="true"><rect x="3" y="27" width="42" height="5" fill="#8fbf3a"/>
-    <path d="M8 27V15h20v12z" fill="#f3e2b0" ${INK}/><path d="M5 16l13-9 13 9z" fill="#c8502f" ${INK}/>
-    <path d="M28 27v-8h12v8z" fill="#f3e2b0" ${INK}/><path d="M27 20l7-4 7 4z" fill="#c8502f" ${INK}/>
-    <path d="M31 27v-5h6v5" fill="#d9d3c4" ${INK}/><path d="M16 27v-6h4v6" fill="#7a5a3a" ${INK}/>
-    <path d="M3 32h42" ${INK} fill="none"/></svg>`,
-  0: `<svg viewBox="0 0 48 36" aria-hidden="true"><rect x="2" y="27" width="44" height="5" fill="#8fbf3a"/>
-    <circle cx="8" cy="17" r="5.5" fill="#4f8a2c" ${INK}/><path d="M8 23v4" ${INK}/>
-    <path d="M14 27V14h22v13z" fill="#f3e2b0" ${INK}/><path d="M11 15l14-9 14 9z" fill="#c8502f" ${INK}/>
-    <path d="M36 27v-9h9v9z" fill="#f3e2b0" ${INK}/><path d="M35 19l5.5-4 5.5 4z" fill="#c8502f" ${INK}/>
-    <path d="M23 27v-6h4v6" fill="#7a5a3a" ${INK}/><path d="M17 18h4v3h-4zM29 18h4v3h-4z" fill="#cfe3ea" ${INK}/>
-    <path d="M2 32h44" ${INK} fill="none"/></svg>`,
-  3: `<svg viewBox="0 0 48 36" aria-hidden="true"><rect x="3" y="7" width="42" height="24" rx="1.5" fill="#8fbf3a" ${INK}/>
-    <path d="M24 7v24" stroke="#fff" stroke-width="1.6"/><circle cx="24" cy="19" r="4.5" fill="none" stroke="#fff" stroke-width="1.6"/>
-    <path d="M3 13h6v12H3M45 13h-6v12h6" fill="none" stroke="#fff" stroke-width="1.6"/>
-    <rect x="3" y="7" width="42" height="24" rx="1.5" fill="none" ${INK}/></svg>`,
-};
-if (startPlotsEl) {
-  for (const i of START_ORDER) {
-    const P = PLOTS[i];
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'pcard';
-    btn.dataset.plot = String(i);
-    btn.setAttribute('role', 'option');
-    const n = document.createElement('span'); n.className = 'n'; n.textContent = P.name;
-    const m = document.createElement('span'); m.className = 'm';
-    const area = P.mow_area_m2 || (P.lawns || []).reduce((a, L) => a + L.w * L.d, 0);
-    m.textContent = `${Math.round(area)} m² · ${START_TIME[i]}`;
-    const ic = document.createElement('span'); ic.className = 'ic'; ic.innerHTML = START_ICON[i] || '';
-    btn.append(ic, n, m);
-    btn.addEventListener('click', e => {
-      e.stopPropagation();
-      startPick = i;
-      renderPick();
-      if (plotIndex !== i) applyPlot(i);
-      startGame();
-    });
-    startPlotsEl.appendChild(btn);
-  }
-  renderPick();
-}
 function startGame() {
   if (!startPending) return;
   startPending = false;
-  try { localStorage.setItem('lawn.plot', String(plotIndex)); } catch (e) { /* приватный режим */ }
   SFX.prime();                                  // контекст + декодирование + фон
-  if (startEl) {
+  if (startEl && startEl.isConnected) {
     startEl.classList.add('gone');
     setTimeout(() => startEl.remove(), 600);
   }
   setTimeout(() => setEngine(true), 300);       // пуск со звуком, после жеста
 }
+function enterGame(i) {
+  const idx = Number.isFinite(i) ? i : (BOOT.pick ?? 2);
+  if (idx !== plotIndex) applyPlot(idx);
+  try { localStorage.setItem('lawn.plot', String(plotIndex)); } catch (e) { /* приватный режим */ }
+  startGame();
+  const boot = document.getElementById('boot');
+  if (boot) { boot.classList.add('gone'); setTimeout(() => boot.remove(), 500); }
+}
 if (startEl) {
-  // клавиши: стрелки двигают выбор, Enter/пробел — старт; остальные ничего не делают
-  window.addEventListener('keydown', e => {
-    if (!startPending) return;
-    const k = e.code;
-    if (k === 'Enter' || k === 'Space' || k === 'NumpadEnter') { e.preventDefault(); startGame(); return; }
-    if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'ArrowRight' || k === 'ArrowDown') {
-      e.preventDefault();
-      const dir = (k === 'ArrowRight' || k === 'ArrowDown') ? 1 : -1;
-      const at = START_ORDER.indexOf(startPick);
-      startPick = START_ORDER[(at + dir + START_ORDER.length) % START_ORDER.length];
-      renderPick();
-      const focus = startPlotsEl && startPlotsEl.querySelector(`[data-plot="${startPick}"]`);
-      if (focus) focus.focus();
-      return;
-    }
-    e.preventDefault();          // прочие клавиши экран не закрывают
-  }, true);
   // пока карточка на экране — мотор выключен (заглушён), хотя игра рисуется
   motor.on = false;
   motor.crank = 1;
 }
-applyPlot(startPick);
-if (startEl) { updateEngineUI(); renderPick(); }
+applyPlot(Object.prototype.hasOwnProperty.call(BOOT, 'pick') ? BOOT.pick : 2);
+if (startEl) updateEngineUI();
+// участок выбрали, пока грузился модуль — входим сразу
+if (BOOT.chosen) enterGame(BOOT.pick);
 requestAnimationFrame(tick);
 
 // ---------- хуки для приёмки ----------
@@ -5491,6 +5489,18 @@ window.__MOW = {
       kneeForwardDot: forwardDot, anteriorDot, anteriorLocal };
   },
   // simulate с покадровым логом стоп/фазы для числовых ассертов
+  enterGame,
+  // приёмка: прокрасить газоны целиком (для проверки экрана «готово»)
+  mowAll() {
+    for (const L of LAWNS) {
+      // полосами: штрих нулевой длины canvas не рисует
+      for (let z = L.z - L.d / 2; z <= L.z + L.d / 2; z += 0.2) stampBlade(L.x - L.w / 2, z, L.x + L.w / 2, z);
+    }
+    maskFullUpload();
+    updateProgress(true);
+    syncVisuals(0.016); renderFrame();
+    return mowedFraction();
+  },
   setSecondary(on) { SECONDARY_ON = !!on; syncVisuals(0.016); renderFrame(); return SECONDARY_ON; },
   setMaxSpeed(v) { MAX_SPEED = Math.max(0.2, +v || 1.3); return MAX_SPEED; },
   get side() { return gait.side; },

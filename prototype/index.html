@@ -164,6 +164,33 @@
   #start .pcard.sel { border-color:#101407; background:#fef4b9; box-shadow:0 0 0 3px #fcb715 inset; }
   #start .k { font-size:12px; font-weight:600; color:#5c5a3c; }
   #start button:focus-visible { outline:3px solid #2f8f3f; outline-offset:2px; }
+
+  /* загрузочный слой: поле, аватар и тонкий прогресс (F12) */
+  #boot { position:fixed; inset:0; z-index:35; display:flex; flex-direction:column; align-items:center;
+    justify-content:flex-end; gap:14px; padding-bottom:22px; background:#e8e2a8; transition:opacity .45s ease-out; }
+  #boot.gone { opacity:0; pointer-events:none; }
+  #boot .field { position:absolute; inset:0;
+    background:repeating-linear-gradient(180deg, #d9d24f 0 46px, #cfc744 46px 92px),
+               radial-gradient(120% 80% at 50% 30%, #e6dd72 0 60%, #cdd05e 100%); }
+  #boot .hero { position:relative; }
+  #boot .prog { position:relative; width:min(280px, 60vw); height:6px; border-radius:6px;
+    background:rgba(16,20,7,.18); overflow:hidden; }
+  #boot .prog i { display:block; height:100%; width:0%; background:#fcb715;
+    border-radius:6px; transition:width .2s linear; }
+
+  /* экран «готово» (F12) */
+  #done { position:fixed; inset:0; z-index:38; display:grid; place-items:center;
+    background:rgba(16,20,7,.18); opacity:0; pointer-events:none; transition:opacity .6s ease-out; }
+  #done.show { opacity:1; pointer-events:auto; }
+  #done .card { width:min(360px, 88vw); box-sizing:border-box; background:#fef4b9; border:2px solid #101407;
+    border-radius:18px; box-shadow:0 10px 0 rgba(16,20,7,.18); padding:22px 22px 18px; text-align:center;
+    display:flex; flex-direction:column; gap:10px; color:#101407; }
+  #done .t { font-size:24px; font-weight:800; }
+  #done .s { font-size:14px; font-weight:600; color:#4a4830; }
+  #done button { height:48px; border-radius:12px; border:2px solid #101407; font:inherit; font-size:15px;
+    font-weight:800; color:#101407; cursor:pointer; background:#fdefb1; }
+  #done button.primary { background:#fcb715; }
+  #done button:focus-visible { outline:3px solid #2f8f3f; outline-offset:2px; }
 </style>
 <script type="importmap">
 { "imports": { "three": "../vendor/three/three.module.js" } }
@@ -172,12 +199,54 @@
 <body>
 <div id="grain"></div>
 <div id="fade"></div>
+<div id="boot" aria-hidden="true">
+  <div class="field"></div>
+  <div class="hero">
+    <svg viewBox="0 0 200 150" width="200" height="150" aria-hidden="true">
+      <ellipse cx="100" cy="138" rx="78" ry="8" fill="#101407" opacity=".14"/>
+      <g stroke="#101407" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+        <rect x="96" y="86" width="44" height="16" rx="4" fill="#cf472a"/>
+        <circle cx="106" cy="104" r="5" fill="#101407"/>
+        <circle cx="134" cy="104" r="5" fill="#101407"/>
+        <path d="M100 86 L88 54" fill="none"/>
+        <path d="M88 54 L74 46" fill="none"/>
+        <circle cx="70" cy="44" r="3" fill="#101407"/>
+      </g>
+      <g stroke="#101407" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+        <circle cx="62" cy="26" r="11" fill="#101407"/>
+        <path d="M55 15 q7 -7 15 0" fill="#101407"/>
+        <rect x="51" y="38" width="22" height="26" rx="8" fill="#fcb715"/>
+        <rect x="53" y="62" width="7" height="26" rx="3" fill="#fef4b9"/>
+        <rect x="64" y="62" width="7" height="26" rx="3" fill="#fef4b9"/>
+        <rect x="52" y="87" width="9" height="5" rx="2" fill="#101407"/>
+        <rect x="64" y="87" width="9" height="5" rx="2" fill="#101407"/>
+        <path d="M71 42 L84 54" fill="none"/>
+        <path d="M53 42 L44 56" fill="none"/>
+      </g>
+    </svg>
+  </div>
+  <div class="prog"><i id="bootBar"></i></div>
+</div>
 <div id="start" role="dialog" aria-modal="true" aria-labelledby="startTitle">
   <div class="card">
     <div class="t" id="startTitle">Lawnditation</div>
     <div class="s2">Choose a yard</div>
-    <div class="plots" id="startPlots" role="listbox" aria-label="Choose a yard"></div>
+    <div class="plots" id="startPlots" role="listbox" aria-label="Choose a yard">
+      <button type="button" class="pcard" data-plot="2" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><path d="M3 32h42" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/> <rect x="4" y="27" width="40" height="5" fill="#8fbf3a" stroke="none"/> <path d="M14 27V17h20v10z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M11 18l13-9 13 9z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M22 27v-6h4v6" fill="#7a5a3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M3 32h42" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg></span><span class="n">Small house</span><span class="m">67 m² · ~5 min</span></button>
+      <button type="button" class="pcard" data-plot="1" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><rect x="3" y="27" width="42" height="5" fill="#8fbf3a"/> <path d="M8 27V15h20v12z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M5 16l13-9 13 9z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M28 27v-8h12v8z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M27 20l7-4 7 4z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M31 27v-5h6v5" fill="#d9d3c4" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M16 27v-6h4v6" fill="#7a5a3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M3 32h42" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg></span><span class="n">Medium house</span><span class="m">116 m² · ~10 min</span></button>
+      <button type="button" class="pcard" data-plot="0" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><rect x="2" y="27" width="44" height="5" fill="#8fbf3a"/> <circle cx="8" cy="17" r="5.5" fill="#4f8a2c" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M8 23v4" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M14 27V14h22v13z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M11 15l14-9 14 9z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M36 27v-9h9v9z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M35 19l5.5-4 5.5 4z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M23 27v-6h4v6" fill="#7a5a3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M17 18h4v3h-4zM29 18h4v3h-4z" fill="#cfe3ea" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M2 32h44" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg></span><span class="n">Big house</span><span class="m">270 m² · ~20 min</span></button>
+      <button type="button" class="pcard" data-plot="3" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><rect x="3" y="7" width="42" height="24" rx="1.5" fill="#8fbf3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M24 7v24" stroke="#fff" stroke-width="1.6"/><circle cx="24" cy="19" r="4.5" fill="none" stroke="#fff" stroke-width="1.6"/> <path d="M3 13h6v12H3M45 13h-6v12h6" fill="none" stroke="#fff" stroke-width="1.6"/> <rect x="3" y="7" width="42" height="24" rx="1.5" fill="none" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg></span><span class="n">Stadium</span><span class="m">8510 m² · endless</span></button>
+    </div>
     <div class="k">Enter to start</div>
+  </div>
+</div>
+<div id="done" role="dialog" aria-modal="true" aria-labelledby="doneTitle">
+  <div class="card">
+    <div class="t" id="doneTitle">All mowed</div>
+    <div class="s" id="doneSub">Small house · 5 min</div>
+    <button type="button" class="primary" data-act="keep">Keep walking</button>
+    <button type="button" data-act="next">Next yard</button>
+    <button type="button" data-act="again">Mow again</button>
   </div>
 </div>
 <div id="hud-left">
@@ -235,6 +304,74 @@
     </div>
   </aside>
 </div>
+<script>
+/* загрузка: поле с аватаром, реальный прогресс и выбор участка (F12) */
+(() => {
+  const boot = document.getElementById('boot');
+  const bar = document.getElementById('bootBar');
+  const startEl = document.getElementById('start');
+  const RES = ['../vendor/three/three.module.js', 'data/plots-v2.js', 'assets/sounds/game/sounds.json',
+               'assets/sounds/game/motor_idle.ogg', 'assets/sounds/game/birds.ogg',
+               'assets/sounds/game/suburb.ogg', 'assets/sounds/game/start.ogg'];
+  window.__BOOT = { pick: 2, chosen: false };
+  try {
+    const s = parseInt(localStorage.getItem('lawn.plot'), 10);
+    if (isFinite(s) && s >= 0 && s < 4) window.__BOOT.pick = s;
+  } catch (e) { /* приватный режим */ }
+  let done = 0;
+  const paint = () => { if (bar) bar.style.width = Math.round(100 * done / RES.length) + '%'; };
+  paint();
+  for (const url of RES) {
+    fetch(url, { cache: 'force-cache' })
+      .then(r => r.arrayBuffer())
+      .catch(() => null)
+      .then(() => { done++; paint(); });
+  }
+  const cards = [...document.querySelectorAll('#startPlots .pcard')];
+  const sync = () => cards.forEach(c => {
+    const on = +c.dataset.plot === window.__BOOT.pick;
+    c.classList.toggle('sel', on);
+    c.setAttribute('aria-selected', String(on));
+  });
+  sync();
+  const closeStart = () => {
+    if (!startEl || !startEl.isConnected) return;
+    startEl.classList.add('gone');
+    setTimeout(() => startEl.remove(), 600);
+  };
+  const enter = () => {
+    if (window.__BOOT.chosen) return;
+    window.__BOOT.chosen = true;
+    try { localStorage.setItem('lawn.plot', String(window.__BOOT.pick)); } catch (e) { /* приватный режим */ }
+    closeStart();
+    if (window.__MOW && window.__MOW.enterGame) window.__MOW.enterGame(window.__BOOT.pick);
+  };
+  for (const c of cards) c.addEventListener('click', () => { window.__BOOT.pick = +c.dataset.plot; sync(); enter(); });
+  addEventListener('keydown', e => {
+    if (window.__BOOT.chosen && !document.getElementById('start')) return;
+    const k = e.code;
+    if (!document.getElementById('start')) return;
+    if (k === 'Enter' || k === 'Space' || k === 'NumpadEnter') { e.preventDefault(); enter(); return; }
+    if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'ArrowRight' || k === 'ArrowDown') {
+      e.preventDefault();
+      const order = [2, 1, 0, 3];
+      const at = order.indexOf(window.__BOOT.pick);
+      const dir = (k === 'ArrowRight' || k === 'ArrowDown') ? 1 : -1;
+      window.__BOOT.pick = order[(at + dir + 4) % 4];
+      sync();
+      return;
+    }
+    e.preventDefault();
+  }, true);
+  const wait = setInterval(() => {
+    if (!(window.__READY && window.__MOW)) return;
+    clearInterval(wait);
+    if (bar) bar.style.width = '100%';
+    setTimeout(() => { if (boot) { boot.classList.add('gone'); setTimeout(() => boot.remove(), 500); } }, 250);
+  }, 80);
+  setTimeout(() => { if (boot && boot.isConnected && !boot.classList.contains('gone')) boot.classList.add('gone'); }, 12000);
+})();
+</script>
 <script type="module" src="./main.js"></script>
 </body>
 </html>
