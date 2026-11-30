@@ -207,12 +207,13 @@ applyPlotMetrics();
 function innerFenceSpans() {
   const P = plot, zf = P.lines.house_front, dr = P.drive;
   const hw = P.house.w / 2, xl = P.house.x - hw, xr = P.house.x + hw;
-  const gx = (-P.w / 2 + xl) / 2, gw = 1.2;
   const dx0 = dr.x - dr.w / 2, dx1 = dr.x + dr.w / 2;
+  // F11: левый проход убран — сплошной штакетник от бокового забора до стены дома;
+  // справа остаётся открытый проём подъездной дорожки
   return {
     z: zf,
-    spans: [[-P.w / 2, gx - gw / 2], [gx + gw / 2, xl], [xr, dx0], [dx1, P.w / 2]],
-    gates: [{ x0: gx - gw / 2, x1: gx + gw / 2, open: true }, { x0: dx0, x1: dx1, open: false }],
+    spans: [[-P.w / 2, xl], [xr, dx0], [dx1, P.w / 2]],
+    gates: [{ x0: dx0, x1: dx1, open: false }],
   };
 }
 
@@ -381,6 +382,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xfdefb1);
 
 let viewHalfH = 5.6;
+let camSide = null;   // хук sideCam: вид сбоку для отладки походки
 const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
 // рыскание 45°: обе пары сторон забора видны под равным углом (иначе боковые
 // штакетины сжаты в 3-px пунктир внутри зелёной ленты тени); ромб газона как на постере
@@ -1120,6 +1122,9 @@ const HIP_BASE = 0.90;                 // высота бедра стоя (лё
 // хорда бедро→лодыжка ограничена 98.5% досягаемости: опорное колено всегда
 // согнуто ~20°, а не выпрямлено в струну (100%) и не поджато (90% = присед)
 const HIP_REACH = LEG_REACH * 0.985;
+const HIP_DROP_MAX = 0.03;
+const CLIP_FWD = 0.09;                 // сдвиг шага клипа вперёд, м             // предел проседания таза в шаге, м
+const FOOT_HALF = 0.11;                // от лодыжки до носка/пятки для переката, м
 // idle relax: после паузы IDLE_DELAY обе стопы идут под бёдра с ограниченной
 // скоростью (без телепорта), носки доворачиваются к pose.angle, торс вертикален
 const IDLE_DELAY = 0.15;               // пауза покоя перед началом relax, с
@@ -1139,7 +1144,7 @@ function normAngle(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.P
 function smooth01(t) { t = THREE.MathUtils.clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 // длина шага согласована со скоростью; на повороте шаги короче (разворот стоп)
 function stepLenFor(v, yawRate) {
-  return THREE.MathUtils.clamp(0.34 + 0.19 * v, 0.30, 0.72)
+  return THREE.MathUtils.clamp(0.30 + 0.15 * v, 0.28, 0.56)
        * THREE.MathUtils.clamp(1 - 0.22 * Math.abs(yawRate), 0.5, 1);
 }
 function charWorldXZ() {
@@ -1277,7 +1282,9 @@ function clipGait(dt, v, yawRate) {
   const target = (sm, gg, i) => {
     const ft = sm.feet[i];
     const [hx, hz] = hipWorldXZ(i === 0 ? -1 : 1);
-    const bx = ft.bx * gg.kL + (i === 0 ? -1 : 1) * wide, bz = ft.bz * gg.kL;
+    // + CLIP_FWD: в клипе стопы в среднем на ~9 см позади таза — фигура будто
+    // упирается и «волочит» ноги; центрируем шаг под тазом
+    const bx = ft.bx * gg.kL + (i === 0 ? -1 : 1) * wide, bz = ft.bz * gg.kL + (gg.name === 'walk_fwd_loop' ? CLIP_FWD : 0);
     return { x: hx + ca * bx + sa * bz, z: hz - sa * bx + ca * bz,
              y: Math.max(0, ft.sole * gg.kY), yaw: waYaw + ft.yawRel, swing: ft.sole > 0.05 };
     // порог 0.05: в клипе опорная стопа к концу стойки отрывает пятку (sole до
@@ -1477,14 +1484,31 @@ function updateGait(dt) {
 const _ih = new THREE.Vector3(), _ia = new THREE.Vector3(), _ik = new THREE.Vector3();
 const _id = new THREE.Vector3(), _ip = new THREE.Vector3(), _io = new THREE.Vector3();
 const _iq = new THREE.Quaternion(), _iq2 = new THREE.Quaternion();
+const _rd2 = new THREE.Vector3(), _xAxis = new THREE.Vector3(1, 0, 0), _iq3 = new THREE.Quaternion();
 const _yAxis = new THREE.Vector3(0, 1, 0), _downY = new THREE.Vector3(0, -1, 0);
 function solveLegIK(leg, side, f) {
   // лодыжка в мире: над подошвой, чуть позади центра стопы; затем в координаты фигуры
-  _ia.set(f.sole.x - Math.sin(f.yaw) * ANKLE_OFF, f.sole.y + ANKLE_H,
+  // sole.y — высота над землёй под косилкой; газон утоплен на LAWN_DROP, и
+  // mowerRoot опускается вместе с ним — стопы тоже ставим на эту землю, иначе они
+  // висят над газоном, а ноги согнуты, чтобы до них дотянуться
+  const gy = mowerRoot.position.y;
+  _ia.set(f.sole.x - Math.sin(f.yaw) * ANKLE_OFF, f.sole.y + ANKLE_H + gy,
           f.sole.z - Math.cos(f.yaw) * ANKLE_OFF);
   charGroup.worldToLocal(_ia);
   _ih.set(0.095 * side, HIP_Y, 0);
   _id.subVectors(_ia, _ih);
+  // перекат стопы: если лодыжка дальше досягаемости, тянем её к бедру,
+  // а стопу наклоняем — задняя встаёт на носок, передняя на пятку
+  let roll = 0;
+  const rollMax = LEG_REACH * 0.995, dLen = _id.length();
+  _rd2.set(0, 0, 0);
+  if (dLen > rollMax) {
+    _rd2.copy(_id).multiplyScalar(rollMax / dLen - 1);   // смещение лодыжки (локально)
+    _ia.add(_rd2); _id.subVectors(_ia, _ih);
+    const rise = Math.max(0, _rd2.y);
+    roll = Math.atan2(rise, FOOT_HALF) * (_id.z < 0 ? 1 : -1);   // + носок вниз
+    roll = THREE.MathUtils.clamp(roll, -0.45, 0.7);
+  }
   const d = THREE.MathUtils.clamp(_id.length(), Math.abs(THIGH_L - SHIN_L) + 1e-3, LEG_REACH - 1e-3);
   _id.normalize();
   const a = (THIGH_L * THIGH_L - SHIN_L * SHIN_L + d * d) / (2 * d);
@@ -1502,8 +1526,9 @@ function solveLegIK(leg, side, f) {
   // колена. Раньше сюда писался offset лодыжки (~3 см) — стопа рисовалась
   // в 3 см под коленом («ступни застряли на коленях»).
   _iq.copy(leg.hip.quaternion).multiply(leg.knee.quaternion).invert();
-  _io.set(f.sole.x, f.sole.y + 0.03, f.sole.z);   // центр стопы: подошва на sole.y
+  _io.set(f.sole.x, f.sole.y + 0.03 + gy, f.sole.z);   // центр стопы: подошва на sole.y
   charGroup.worldToLocal(_io);
+  _io.add(_rd2);
   _io.sub(_ik).applyQuaternion(_iq);
   leg.foot.position.copy(_io);
   // Мировая ориентация стопы = f.yaw. Компенсировать нужно ВСЮ мировую цепку
@@ -1513,6 +1538,7 @@ function solveLegIK(leg, side, f) {
   leg.knee.updateWorldMatrix(true, false);
   leg.knee.getWorldQuaternion(_iq).invert();
   _iq2.setFromAxisAngle(_yAxis, f.yaw);
+  if (roll) _iq2.multiply(_iq3.setFromAxisAngle(_xAxis, roll));
   leg.foot.quaternion.copy(_iq).multiply(_iq2);
 }
 
@@ -1586,6 +1612,10 @@ function poseFigure(dt = 0.016) {
     hipH = Math.min(hipH, f.sole.y + ANKLE_H + Math.sqrt(Math.max(reachEff * reachEff - dH * dH, 0.04)));
   }
   // вертикальный bob таза из клипа (клип-походка); в relax — прежний hipH
+  // таз проседает не больше HIP_DROP_MAX: дальнюю стопу достаёт перекат
+  // (задняя — отрыв пятки, передняя — постановка на пятку, см. solveLegIK),
+  // а не «походка на полусогнутых» обеими ногами
+  hipH = Math.max(hipH, HIP_BASE - HIP_DROP_MAX);
   const clipBob = (CLIP.gen && !gait.relaxing) ? CLIP.bob : 0;
   // без нижнего порога: таз ровно на hipH (порог 0.45 задирал фигуру и
   // выпрямлял ноги в струну — хорда бедро→стопа превышала LEG_REACH)
@@ -1906,6 +1936,12 @@ function syncVisuals(dt) {
   camTarget.z += (tz - camTarget.z) * k;
   camera.position.copy(camTarget).add(CAM_OFF);
   camera.lookAt(camTarget);
+  if (camSide) {
+    // отладка походки: камера сбоку от фигуры на уровне бедра
+    const [sx, sz] = charWorldXZ(), h = state.heading + camSide.yaw;
+    camera.position.set(sx + Math.cos(h) * 6, 0.75 + camSide.up, sz - Math.sin(h) * 6);
+    camera.lookAt(sx, 0.7, sz);
+  }
   updateCrownFade(dt);   // кроны не должны прятать манекен
   updateStandFade(dt);   // и трибуны со стороны камеры — тоже
 }
@@ -4709,7 +4745,7 @@ const KEYMAP = {
   ArrowRight: 'right', KeyD: 'right',
 };
 addEventListener('keydown', e => {
-  if (startPending) { startGame(); if (e.code === 'Space' || e.code === 'Enter') e.preventDefault(); return; }
+  if (startPending) return;      // стартовый экран сам разбирает клавиши
   if (transitionBusy) return;
   // если фокус остался на кнопке HUD, пробел нажал бы её вместо пуска
   const ae = document.activeElement;
@@ -5100,14 +5136,55 @@ function tick(now) {
   if (!window.__READY) window.__READY = true;
 }
 
-// ---------- стартовый экран (F9b) ----------
+// ---------- стартовый экран с выбором участка (F11) ----------
 // Браузер не даёт звук до первого касания: пока карточка висит, мотор заглушён,
-// а игра уже отрисована за затемнением. Любой жест — старт.
+// а игра уже отрисована за затемнением. Выбор участка — карточками, Enter — старт.
 const startEl = document.getElementById('start');
+const startPlotsEl = document.getElementById('startPlots');
 let startPending = !!startEl;
+const START_ORDER = [2, 1, 0, 3];                       // Small → Medium → Big → Stadium
+const START_TIME = { 2: '~5 min', 1: '~10 min', 0: '~20 min', 3: 'endless' };
+let startPick = 2;
+try {
+  const saved = parseInt(localStorage.getItem('lawn.plot'), 10);
+  if (isFinite(saved) && PLOTS[saved]) startPick = saved;
+} catch (e) { /* приватный режим — Small */ }
+function renderPick() {
+  if (!startPlotsEl) return;
+  for (const btn of startPlotsEl.children) {
+    const i = Number(btn.dataset.plot);
+    btn.classList.toggle('sel', i === startPick);
+    btn.setAttribute('aria-selected', String(i === startPick));
+  }
+}
+if (startPlotsEl) {
+  for (const i of START_ORDER) {
+    const P = PLOTS[i];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pcard';
+    btn.dataset.plot = String(i);
+    btn.setAttribute('role', 'option');
+    const n = document.createElement('span'); n.className = 'n'; n.textContent = P.name;
+    const m = document.createElement('span'); m.className = 'm';
+    const area = P.mow_area_m2 || (P.lawns || []).reduce((a, L) => a + L.w * L.d, 0);
+    m.textContent = `${Math.round(area)} m² · ${START_TIME[i]}`;
+    btn.append(n, m);
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      startPick = i;
+      renderPick();
+      if (plotIndex !== i) applyPlot(i);
+      startGame();
+    });
+    startPlotsEl.appendChild(btn);
+  }
+  renderPick();
+}
 function startGame() {
   if (!startPending) return;
   startPending = false;
+  try { localStorage.setItem('lawn.plot', String(plotIndex)); } catch (e) { /* приватный режим */ }
   SFX.prime();                                  // контекст + декодирование + фон
   if (startEl) {
     startEl.classList.add('gone');
@@ -5116,16 +5193,29 @@ function startGame() {
   setTimeout(() => setEngine(true), 300);       // пуск со звуком, после жеста
 }
 if (startEl) {
-  const btn = document.getElementById('startBtn');
-  if (btn) btn.addEventListener('click', e => { e.stopPropagation(); startGame(); });
-  startEl.addEventListener('pointerdown', () => startGame());
-  window.addEventListener('keydown', () => startGame(), true);
+  // клавиши: стрелки двигают выбор, Enter/пробел — старт; остальные ничего не делают
+  window.addEventListener('keydown', e => {
+    if (!startPending) return;
+    const k = e.code;
+    if (k === 'Enter' || k === 'Space' || k === 'NumpadEnter') { e.preventDefault(); startGame(); return; }
+    if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'ArrowRight' || k === 'ArrowDown') {
+      e.preventDefault();
+      const dir = (k === 'ArrowRight' || k === 'ArrowDown') ? 1 : -1;
+      const at = START_ORDER.indexOf(startPick);
+      startPick = START_ORDER[(at + dir + START_ORDER.length) % START_ORDER.length];
+      renderPick();
+      const focus = startPlotsEl && startPlotsEl.querySelector(`[data-plot="${startPick}"]`);
+      if (focus) focus.focus();
+      return;
+    }
+    e.preventDefault();          // прочие клавиши экран не закрывают
+  }, true);
   // пока карточка на экране — мотор выключен (заглушён), хотя игра рисуется
   motor.on = false;
   motor.crank = 1;
 }
-applyPlot(0);
-if (startEl) updateEngineUI();
+applyPlot(startPick);
+if (startEl) { updateEngineUI(); renderPick(); }
 requestAnimationFrame(tick);
 
 // ---------- хуки для приёмки ----------
@@ -5273,6 +5363,7 @@ window.__MOW = {
     dbgPlane.scale.set(on ? 3 : 1, on ? 7 / 3 : 1, 1);
     dbgPlane.material.needsUpdate = true;
   },
+  sideCam(on, yaw = 0, up = 0) { camSide = on ? { yaw, up } : null; syncVisuals(0.016); renderFrame(); },
   setView(x, z, halfH) {
     camOverride = (x === null) ? null : { x, z };
     if (halfH) { viewHalfH = halfH; layoutCamera(); }

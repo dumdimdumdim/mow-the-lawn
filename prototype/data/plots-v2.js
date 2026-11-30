@@ -77,23 +77,9 @@ export default [
    "from_x": -7.5,
    "to_x": 4.1,
    "gap": "driveway",
-   "gates": [
-    {
-     "x": -0.6,
-     "w": 1.4,
-     "open": true
-    }
-   ]
+   "gates": []
   },
-  "menu_zones": [
-   {
-    "kind": "left the yard (sidewalk, verge, street)",
-    "x": 0,
-    "z": 14.95,
-    "w": 55.0,
-    "d": 11.1
-   }
-  ],
+  "menu_zones": [],
   "porch": {
    "x": -0.5999999999999999,
    "z": 0.6000000000000001,
@@ -1150,8 +1136,8 @@ export default [
    "penalty_spot_r": 0.11
   },
   "start": {
-   "x": -49.5,
-   "z": 35.5,
+   "x": 0.0,
+   "z": 0.0,
    "heading": 1.5707963267948966
   },
   "menu_zones": [
@@ -1164,4 +1150,4 @@ export default [
   "mow_area_m2": 8510,
   "mow_minutes_at_1_3": 262
  }
-];
+]

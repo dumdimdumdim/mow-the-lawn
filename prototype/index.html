@@ -147,15 +147,20 @@
   #start { position:fixed; inset:0; z-index:40; display:grid; place-items:center;
     background:rgba(16,20,7,.35); transition:opacity .4s ease-out; }
   #start.gone { opacity:0; pointer-events:none; }
-  #start .card { width:min(360px, 86vw); background:#fef4b9; border:2px solid #101407; border-radius:18px;
-    box-shadow:0 10px 0 rgba(16,20,7,.18); padding:22px 22px 18px; text-align:center;
+  #start .card { width:min(560px, 92vw); box-sizing:border-box; background:#fef4b9; border:2px solid #101407;
+    border-radius:18px; box-shadow:0 10px 0 rgba(16,20,7,.18); padding:22px 22px 18px; text-align:center;
     display:flex; flex-direction:column; gap:10px; color:#101407; }
   #start .t { font-size:28px; font-weight:800; letter-spacing:.01em; }
-  #start .s { font-size:15px; font-weight:600; color:#4a4830; margin-top:-2px; }
-  #start .go { height:56px; margin-top:6px; border-radius:14px; border:2px solid #101407; background:#fcb715;
-    font:inherit; font-size:18px; font-weight:800; color:#101407; cursor:pointer; width:100%; }
+  #start .s2 { font-size:15px; font-weight:600; color:#4a4830; margin-top:-2px; }
+  #start .plots { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:4px; }
+  @media (min-width:640px) { #start .plots { grid-template-columns:repeat(4, 1fr); } }
+  #start .pcard { border:2px solid rgba(16,20,7,.22); background:#fdefb1; border-radius:12px; padding:9px 6px;
+    display:flex; flex-direction:column; gap:2px; align-items:center; justify-content:center;
+    font:inherit; color:#101407; cursor:pointer; min-height:66px; min-width:0; }
+  #start .pcard .n { font-size:13.5px; font-weight:800; }
+  #start .pcard .m { font-size:11.5px; font-weight:600; color:#4a4830; }
+  #start .pcard.sel { border-color:#101407; background:#fef4b9; box-shadow:0 0 0 3px #fcb715 inset; }
   #start .k { font-size:12px; font-weight:600; color:#5c5a3c; }
-  @media (pointer:coarse) { #start .k { display:none; } }
   #start button:focus-visible { outline:3px solid #2f8f3f; outline-offset:2px; }
 </style>
 <script type="importmap">
@@ -168,9 +173,9 @@
 <div id="start" role="dialog" aria-modal="true" aria-labelledby="startTitle">
   <div class="card">
     <div class="t" id="startTitle">Lawnditation</div>
-    <div class="s">Mow the lawn. Think about nothing.</div>
-    <button type="button" class="go" id="startBtn">Start</button>
-    <div class="k">or press any key</div>
+    <div class="s2">Choose a yard</div>
+    <div class="plots" id="startPlots" role="listbox" aria-label="Choose a yard"></div>
+    <div class="k">Enter to start</div>
   </div>
 </div>
 <div id="hud-left">
