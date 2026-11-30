@@ -55,6 +55,12 @@ const GRASS_R = BLADE_REACH;
 const LAWN_DROP = 0.045;   // газон лежит ниже плитки — вырез в мощении
 // габариты: манекен в 1.02 м позади центра косилки, радиус фигуры 0.30 м
 const CHAR_BACK = 1.02, CHAR_R = 0.30;
+// коллизии: препятствия отталкивают деку косилки (круг вокруг центра) и человека
+// (круг вокруг манекена); радиусы — по габаритам, а не по точке
+const DECK_R = 0.32, PERSON_R = 0.25;
+// участок с внутренним забором на линии фасада (Small): за ним — декоративный сад
+// (константа выше applyPlotMetrics: та вызывается при загрузке модуля)
+const INNER_FENCE_PLOT = 'small';
 // калитка пригорода: створка открыта внутрь двора на этот угол
 const GATE_ANGLE = 70 * Math.PI / 180;
 
@@ -195,6 +201,21 @@ applyPlotMetrics();
 // ---------- заборы и препятствия пригорода ----------
 // Отрезки забора в мировых координатах: штакетник по фасаду и бокам, глухой
 // деревянный — за домом. Проёмы калиток уже вычтены, открытые створки отдельно.
+// внутренний забор: от боковых стен дома до боковых заборов. Калитка 1.2 м — в левом
+// пролёте (проехать деке 0.84 м); подъездная дорожка проходит открытым проёмом
+// (столбы есть, створок нет), иначе дорожка к задней части упирается в забор
+function innerFenceSpans() {
+  const P = plot, zf = P.lines.house_front, dr = P.drive;
+  const hw = P.house.w / 2, xl = P.house.x - hw, xr = P.house.x + hw;
+  const gx = (-P.w / 2 + xl) / 2, gw = 1.2;
+  const dx0 = dr.x - dr.w / 2, dx1 = dr.x + dr.w / 2;
+  return {
+    z: zf,
+    spans: [[-P.w / 2, gx - gw / 2], [gx + gw / 2, xl], [xr, dx0], [dx1, P.w / 2]],
+    gates: [{ x0: gx - gw / 2, x1: gx + gw / 2, open: true }, { x0: dx0, x1: dx1, open: false }],
+  };
+}
+
 function suburbFences() {
   const P = plot, L = P.lines, ff = P.front_fence;
   const gates = [], picket = [], wood = [];
@@ -212,6 +233,11 @@ function suburbFences() {
       });
     }
     for (const [a, b] of spans) picket.push({ x0: a, z0: ff.z, x1: b, z1: ff.z });
+  }
+  if (P.key === INNER_FENCE_PLOT) {
+    const inner = innerFenceSpans();
+    for (const [a, b] of inner.spans) picket.push({ x0: a, z0: inner.z, x1: b, z1: inner.z });
+    for (const g of inner.gates) gates.push({ x0: g.x0, x1: g.x1, z: inner.z, open: g.open });
   }
   for (const sx of [-P.w / 2, P.w / 2]) {
     picket.push({ x0: sx, z0: L.property, x1: sx, z1: L.house_front });
@@ -238,9 +264,14 @@ function addSuburbObstacles() {
     OBSTACLES.push({ x: ga.x + ga.w / 2 - t / 2, z: ga.z, w: t, d: ga.d, pad: 0 });   // правая
   }
   if (P.porch) {
-    // веранда — препятствие целиком; у крыльца-стопа достаточно самого настила
-    OBSTACLES.push({ x: P.porch.x, z: P.porch.z, w: P.porch.w, d: P.porch.d,
-      pad: P.porch.covered ? 0.25 : 0.1 });
+    // веранда и крыльцо — препятствие целиком
+    const fp = porchFootprint(P.porch);
+    OBSTACLES.push({ x: fp.x, z: fp.z, w: fp.w, d: fp.d, pad: 0 });   // радиус деки добавляет резолв
+    // ступени веранды выступают к улице на 0.64 м: их тоже не проехать
+    if (P.porch.covered) {
+      OBSTACLES.push({ x: P.porch.steps_x ?? P.porch.x, z: P.porch.z + P.porch.d / 2 + 0.32,
+        w: P.porch.steps_w || 1.4, d: 0.64, pad: 0 });
+    }
   }
   for (const t of (P.trees || [])) {
     OBSTACLES.push({ circle: true, x: t.x, z: t.z, r: t.trunk + 0.3, pad: 0 });
@@ -248,16 +279,62 @@ function addSuburbObstacles() {
   for (const b of (P.bushes || [])) {
     OBSTACLES.push({ circle: true, x: b.x, z: b.z, r: b.r, pad: 0 });
   }
-  if (P.mailbox) OBSTACLES.push({ x: P.mailbox.x, z: P.mailbox.z, w: 0.4, d: 0.3, pad: 0.2 });
+  // кусты по кругу островной клумбы и сама клумба-островок (круг)
+  for (const b of (P.beds || [])) {
+    if (!isIslandBed(b)) continue;
+    OBSTACLES.push({ circle: true, x: b.x, z: b.z, r: b.r, pad: 0 });
+    for (const ib of islandBushes(b)) OBSTACLES.push({ circle: true, x: ib.x, z: ib.z, r: 0.72 * ib.s, pad: 0 });
+  }
+  if (P.mailbox) OBSTACLES.push({ x: P.mailbox.x, z: P.mailbox.z, w: 0.4, d: 0.3, pad: 0 });
   const F = suburbFences();
+  // полотна штакетника и глухого забора — по осевой линии, радиус деки добавляет резолв
   for (const s of F.picket) {
     OBSTACLES.push({ x: (s.x0 + s.x1) / 2, z: (s.z0 + s.z1) / 2,
-      w: Math.max(0.15, Math.abs(s.x1 - s.x0)), d: Math.max(0.15, Math.abs(s.z1 - s.z0)), pad: 0.2 });
+      w: Math.max(0.15, Math.abs(s.x1 - s.x0)), d: Math.max(0.15, Math.abs(s.z1 - s.z0)), pad: 0 });
   }
   for (const s of F.wood) {
     OBSTACLES.push({ x: (s.x0 + s.x1) / 2, z: (s.z0 + s.z1) / 2,
-      w: Math.max(0.15, Math.abs(s.x1 - s.x0)), d: Math.max(0.15, Math.abs(s.z1 - s.z0)), pad: 0.1 });
+      w: Math.max(0.15, Math.abs(s.x1 - s.x0)), d: Math.max(0.15, Math.abs(s.z1 - s.z0)), pad: 0 });
   }
+  const garden = innerGarden();
+  if (garden) {
+    for (const b of garden.beds) OBSTACLES.push({ x: b.x, z: b.z, w: b.w, d: b.d, pad: 0 });
+    for (const b of garden.bushes) OBSTACLES.push({ circle: true, x: b.x, z: b.z, r: b.r, pad: 0 });
+    for (const t of garden.trees) OBSTACLES.push({ circle: true, x: t.x, z: t.z, r: t.trunk + 0.3, pad: 0 });
+  }
+  // столбы калитки и открытые створки: круги вдоль полотна
+  for (const gt of F.gates) {
+    for (const px of [gt.x0, gt.x1]) OBSTACLES.push({ circle: true, x: px, z: gt.z, r: 0.1, pad: 0 });
+  }
+  for (const lf of F.leaves) {
+    const len = Math.hypot(lf.x1 - lf.x0, lf.z1 - lf.z0), n = Math.max(1, Math.ceil(len / 0.2));
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      OBSTACLES.push({ circle: true, x: lf.x0 + (lf.x1 - lf.x0) * t, z: lf.z0 + (lf.z1 - lf.z0) * t, r: 0.1, pad: 0 });
+    }
+  }
+}
+
+// декоративный сад за внутренним забором Small: грядки (с бортиком), пара кустов и
+// деревце; газона нет, его не стригут. Координаты — в зоне за фасадом.
+function innerGarden() {
+  if (plot.key !== INNER_FENCE_PLOT) return null;
+  return {
+    beds: [{ x: -2.5, z: -10.6, w: 2.4, d: 1.0 }, { x: 1.0, z: -10.6, w: 2.4, d: 1.0 }],
+    bushes: [{ x: -6.3, z: -9.0, r: 0.6 }, { x: 3.0, z: -11.2, r: 0.55 }],
+    trees: [{ x: -6.1, z: -10.9, canopy: 1.3, trunk: 0.14 }],
+  };
+}
+
+// островная клумба: круг с кустами по кругу (кусты ставит buildSuburb, препятствия — тут)
+function isIslandBed(b) { return !!(b.kind && /^island bed/.test(b.kind) && b.r); }
+function islandBushes(b) {
+  const out = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.35;
+    out.push({ x: b.x + Math.cos(a) * (b.r - 0.7), z: b.z + Math.sin(a) * (b.r - 0.7), s: 0.62 });
+  }
+  return out;
 }
 
 // препятствия стадиона: трибуны, штанги и задние стойки ворот, рекламные щиты
@@ -1231,6 +1308,56 @@ function clipGait(dt, v, yawRate) {
   gait.phase = (g.t / g.clip.dur) * Math.PI * 2 % (Math.PI * 2);
 }
 
+// разворот на месте: короткие переступающие шаги по дуге вокруг косилки.
+// Корпус смотрит на рукоятку, стопы — носками по курсу. Дуга идёт вдоль линии таза,
+// поэтому шаг — боковой: отставшая стопа (дальше всех назад по дуге) переносится
+// вперёд, на шаг SHUFFLE_STEP от другой стопы. Опорная стопа стоит в мире, не скользит.
+const SHUFFLE_STEP = 0.19;   // шаг по дуге = ширина таза, м
+const SHUFFLE_TRIG = 0.09;   // отставание стопы от центра фигуры, при котором она переносится, м
+const SHUFFLE_T = 0.12;      // длительность переноса стопы, с
+const shuffle = { idx: -1, t: 0, from: new THREE.Vector3(), to: new THREE.Vector3() };
+function pivotShuffle(dt) {
+  const h = pose.angle, sg = Math.sign(gait.yawRate) || 1;
+  // направление движения фигуры по дуге: dP/dh, со знаком поворота
+  const ex = -Math.cos(h) * sg, ez = Math.sin(h) * sg;
+  const [cx, cz] = charWorldXZ();
+  if (CLIP.gen) { CLIP.gen = null; CLIP.old = null; CLIP.snap = null; CLIP.blend = 1; CLIP.bob = 0; }
+  if (shuffle.idx < 0) {
+    // отставшая стопа: самая дальняя назад по дуге относительно центра фигуры
+    let best = -1, bestP = Infinity;
+    for (let i = 0; i < 2; i++) {
+      const f = gait.feet[i];
+      const pr = (f.sole.x - cx) * ex + (f.sole.z - cz) * ez;
+      if (pr < bestP) { bestP = pr; best = i; }
+    }
+    if (bestP < -SHUFFLE_TRIG) {
+      const f = gait.feet[best], o = gait.feet[1 - best];
+      shuffle.idx = best; shuffle.t = 0;
+      shuffle.from.copy(f.sole);
+      // посадка — от центра фигуры (полшага вперёд по дуге), а не от соседней стопы:
+      // иначе ошибки посадок копятся, и стопы уходят от таза на дуге
+      shuffle.to.set(cx + ex * SHUFFLE_STEP / 2, 0, cz + ez * SHUFFLE_STEP / 2);
+      f.mode = 'swing';
+    }
+  }
+  for (let i = 0; i < 2; i++) {
+    const f = gait.feet[i];
+    f.yaw = h;                                   // носки по курсу, без выкрута
+    if (i === shuffle.idx) {
+      shuffle.t = Math.min(1, shuffle.t + dt / SHUFFLE_T);
+      const s = shuffle.t, e = smooth01(s);
+      f.sole.lerpVectors(shuffle.from, shuffle.to, e);
+      f.sole.y = 0.045 * Math.sin(Math.PI * s);
+      if (s >= 1) {
+        f.sole.y = 0; f.mode = 'stance'; shuffle.idx = -1; gait.steps++;
+      }
+    } else {
+      f.sole.y = 0; f.mode = 'stance';
+    }
+  }
+  gait.phase = (gait.phase + dt * Math.PI * 3) % (Math.PI * 2);
+}
+
 function updateGait(dt) {
   gaitGuard();
   gait.lastDist = state.distance;
@@ -1266,7 +1393,11 @@ function updateGait(dt) {
     }
   }
 
-  if (gait.relaxing) {
+  const pivoting = state.speed === 0 && Math.abs(gait.yawRate) > 0.4 && !gait.relaxing;
+  if (!pivoting) shuffle.idx = -1;          // шаг на месте не переносим в другой режим
+  if (pivoting) {
+    pivotShuffle(dt);
+  } else if (gait.relaxing) {
     // relax: скорость стоп ограничена (≤0.05 м за 0.05 с), сходимость монотонная;
     // маховая дуга не пересчитывается, чтобы не перебивать плавное опускание
     gait.relaxT += dt;
@@ -1389,12 +1520,10 @@ function solveLegIK(leg, side, f) {
 // движения: руки остаются на грипе (IK), а ноги шагают «вперёд» относительно
 // тела как при обычной ходьбе — без «ножниц» стоп поперёк корпуса
 gait.twist = 0;
+// корпус всегда смотрит на рукоятку (по курсу косилки): при развороте человек
+// идёт по дуге позади неё, поэтому торс не выкручивается, руки тянутся прямо
 function applyTwist(dt) {
-  const pivoting = state.speed < 0.05 && Math.abs(gait.yawRate) > 0.4;
-  const want = pivoting
-    ? THREE.MathUtils.clamp(normAngle(Math.atan2(gait.dir.x, gait.dir.z) - pose.angle), -1.45, 1.45)
-    : 0;
-  gait.twist += (want - gait.twist) * Math.min(1, dt * 10);
+  gait.twist += (0 - gait.twist) * Math.min(1, dt * 10);
 }
 
 // ---------- вторичное движение верха (F8) ----------
@@ -1579,45 +1708,47 @@ function lawnDistance(x, z) {
   }
   return d;
 }
-// дом: выталкиваем косилку по оси наименьшего проникновения
-function resolveObstaclesChar() {
-  // манекен идёт в 1.02 м позади: его центр проверяем отдельно, иначе он
-  // «заходит» в стол, скамейку или ствол, хотя косилка снаружи
-  const cx = state.x - Math.sin(state.heading) * CHAR_BACK;
-  const cz = state.z - Math.cos(state.heading) * CHAR_BACK;
-  for (const o of OBSTACLES) {
-    if (o.circle) {
-      const dx = state.x - o.x, dz = state.z - o.z;
-      const d = Math.hypot(dx, dz) || 1e-6;
-      const need = o.r + (o.pad || 0);
-      if (d < need) { state.x = o.x + dx / d * need; state.z = o.z + dz / d * need; }
-      continue;
-    }
-    const pad = o.pad ?? 1.0;
-    const ex = o.w / 2 + pad * 0.6 + CHAR_R, ez = o.d / 2 + pad * 0.6 + CHAR_R;
-    const dx = cx - o.x, dz = cz - o.z;
-    if (Math.abs(dx) < ex && Math.abs(dz) < ez) {
-      const px = ex - Math.abs(dx), pz = ez - Math.abs(dz);
-      if (px < pz) state.x += Math.sign(dx || 1) * px;
-      else state.z += Math.sign(dz || 1) * pz;
-    }
+// выталкивание круга (px, pz, r) из препятствия o: поправка [dx, dz] или null.
+// Прямоугольник с pad расширяем; если центр снаружи — по нормали к ближайшей
+// точке (скольжение вдоль стены, без дрожания), если внутри — по короткой оси.
+function pushOutOf(o, px, pz, r) {
+  if (o.circle) {
+    const dx = px - o.x, dz = pz - o.z;
+    const d = Math.hypot(dx, dz) || 1e-6;
+    const need = o.r + (o.pad || 0) + r;
+    if (d >= need) return null;
+    const k = (need - d) / d;
+    return [dx * k, dz * k];
   }
+  const hx = o.w / 2 + (o.pad || 0), hz = o.d / 2 + (o.pad || 0);
+  const lx = px - o.x, lz = pz - o.z;
+  const ex = lx - THREE.MathUtils.clamp(lx, -hx, hx);
+  const ez = lz - THREE.MathUtils.clamp(lz, -hz, hz);
+  const d2 = ex * ex + ez * ez;
+  if (d2 >= r * r) return null;
+  if (d2 < 1e-12) {
+    // центр уже внутри: выталкиваем по ближайшей грани
+    const gx = hx - Math.abs(lx), gz = hz - Math.abs(lz);
+    if (gx < gz) return [Math.sign(lx || 1) * (gx + r), 0];
+    return [0, Math.sign(lz || 1) * (gz + r)];
+  }
+  const d = Math.sqrt(d2), k = (r - d) / d;
+  return [ex * k, ez * k];
 }
 
+// коллизии косилки: деку (круг DECK_R у центра) и человека (круг PERSON_R у
+// манекена в CHAR_BACK позади по heading); три прохода — угол не выпихивает
+// обратно в соседнее препятствие
 function resolveObstacles() {
-  for (const o of OBSTACLES) {
-    if (o.circle) {
-      const dx = state.x - o.x, dz = state.z - o.z;
-      const d = Math.hypot(dx, dz) || 1e-6;
-      const need = o.r + (o.pad || 0);
-      if (d < need) { state.x = o.x + dx / d * need; state.z = o.z + dz / d * need; }
-      continue;
+  const sx = Math.sin(state.heading) * CHAR_BACK, cz = Math.cos(state.heading) * CHAR_BACK;
+  for (let pass = 0; pass < 3; pass++) {
+    for (const o of OBSTACLES) {
+      const c = pushOutOf(o, state.x, state.z, DECK_R);
+      if (c) { state.x += c[0]; state.z += c[1]; }
     }
-    const ex = o.w / 2 + o.pad, ez = o.d / 2 + o.pad;
-    const dx = state.x - o.x, dz = state.z - o.z;
-    if (Math.abs(dx) < ex && Math.abs(dz) < ez) {
-      if (ex - Math.abs(dx) < ez - Math.abs(dz)) state.x = o.x + Math.sign(dx || 1) * ex;
-      else state.z = o.z + Math.sign(dz || 1) * ez;
+    for (const o of OBSTACLES) {
+      const c = pushOutOf(o, state.x - sx, state.z - cz, PERSON_R);
+      if (c) { state.x += c[0]; state.z += c[1]; }
     }
   }
 }
@@ -1656,10 +1787,12 @@ function physicsStep(dt) {
     const limX = LAWN_W / 2 - 0.55;
     const zMax = plot.street.z + 2;
     const zMinAt = () => {
-      let zMin = plot.lines.house_front - 1.2;
+      // у Small стену заменяет внутренний забор (он в препятствиях), здесь — край двора
+      let zMin = plot.key === INNER_FENCE_PLOT ? -plot.d / 2 + 0.5 : plot.lines.house_front - 1.2;
       for (const ga of (plot.garages || [])) {
         if (Math.abs(state.x - ga.x) < ga.w / 2 - 0.55) {
-          zMin = Math.min(zMin, ga.z - ga.d / 2 + 0.55);
+          // задняя стена гаража и деку косилки (радиус) — не глубже
+          zMin = Math.min(zMin, ga.z - ga.d / 2 + (ga.wall || 0.2) + DECK_R);
         }
       }
       return zMin;
@@ -1667,7 +1800,6 @@ function physicsStep(dt) {
     state.x = THREE.MathUtils.clamp(state.x + dx, -limX, limX);
     state.z = THREE.MathUtils.clamp(state.z + dz, zMinAt(), zMax);
     resolveObstacles();
-    resolveObstaclesChar();
     state.x = THREE.MathUtils.clamp(state.x, -limX, limX);   // zMin зависит от нового x
     state.z = THREE.MathUtils.clamp(state.z, zMinAt(), zMax);
   } else if (BOUNDS) {
@@ -1682,7 +1814,6 @@ function physicsStep(dt) {
     state.x = THREE.MathUtils.clamp(state.x + dx, -limXn, limXp);
     state.z = THREE.MathUtils.clamp(state.z + dz, -limZn, limZp);
     resolveObstacles();
-    resolveObstaclesChar();
     state.x = THREE.MathUtils.clamp(state.x, -limXn, limXp);
     state.z = THREE.MathUtils.clamp(state.z, -limZn, limZp);
   } else {
@@ -2008,6 +2139,60 @@ function hipRoofGeo(w, d, roofH) {
   geo.computeVertexNormals();
   return geo;
 }
+// ---------- окно: утопленное стекло, белый наличник, подоконник, импосты, блик ----------
+// Одна функция на все дома. Локальная плоскость стены — z = 0, наружу +z; rotY = π/2
+// ставит окно на боковую грань. Наличник выступает на WIN_CASE_P, стекло лежит у плоскости
+// стены, так что утоплено относительно лицевой плоскости наличника на ~4.6 см.
+const WIN_W = 0.92, WIN_CASE = 0.115, WIN_CASE_P = 0.05, WIN_GLASS_Z = 0.004;
+let winGlintMat = null;
+function winGlintMaterial() {
+  if (winGlintMat) return winGlintMat;
+  // диагональный блик: светлая полоса по стеклу, мягкая по краям; прозрачный фон
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const c = cv.getContext('2d');
+  const grad = c.createLinearGradient(0, 0, 64, 64);
+  grad.addColorStop(0.36, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.5)');
+  grad.addColorStop(0.64, 'rgba(255,255,255,0)');
+  c.fillStyle = grad;
+  c.fillRect(0, 0, 64, 64);
+  winGlintMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false });
+  return winGlintMat;
+}
+function propWindow(grp, { x, y, z, rotY = 0 }) {
+  const win = new THREE.Group();
+  win.position.set(x, y, z);
+  win.rotation.y = rotY;
+  const outer = WIN_W + 2 * WIN_CASE, h = WIN_W / 2 + WIN_CASE / 2;
+  // белый наличник: рамка на стене, чуть выступает
+  for (const [bw, bh, bx, by] of [[outer, WIN_CASE, 0, h], [outer, WIN_CASE, 0, -h],
+                                  [WIN_CASE, WIN_W, h, 0], [WIN_CASE, WIN_W, -h, 0]]) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, WIN_CASE_P), matFence);
+    bar.position.set(bx, by, WIN_CASE_P / 2);
+    win.add(outlined(bar));
+  }
+  // стекло у стены, внутри наличника; блик поверх стекла
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(WIN_W, WIN_W, 0.01), matGlass);
+  glass.position.set(0, 0, WIN_GLASS_Z);
+  win.add(glass);
+  const glint = new THREE.Mesh(new THREE.PlaneGeometry(WIN_W, WIN_W), winGlintMaterial());
+  glint.position.set(0, 0, WIN_GLASS_Z + 0.008);
+  win.add(glint);
+  // импосты (крест) между стеклом и лицевой плоскостью наличника
+  for (const [bw, bh] of [[0.035, WIN_W], [WIN_W, 0.035]]) {
+    const mull = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.03), matFence);
+    mull.position.set(0, 0, 0.025);
+    win.add(mull);
+  }
+  // подоконник: выступает от стены, сверху — капельник
+  const sill = new THREE.Mesh(new THREE.BoxGeometry(outer + 0.12, 0.035, 0.12), matFence);
+  sill.position.set(0, -outer / 2 - 0.01, 0.06);
+  win.add(outlined(sill));
+  grp.add(win);
+  return win;
+}
+
 function propHouse(g, sink, { x, z, w = 7.2, d = 5.4, h = 3.0, roofH = 1.9, yaw = 0, facade = true, roofMat = matRoof, chimney = true, floors = 1, roof = 'gable-front', door = null }) {
   const grp = new THREE.Group();
   grp.position.set(x, 0, z);
@@ -2070,23 +2255,10 @@ function propHouse(g, sink, { x, z, w = 7.2, d = 5.4, h = 3.0, roofH = 1.9, yaw 
     grp.add(outlined(sill));
     for (let f = 0; f < floors; f++) {
       const wy = floorH * f + Math.min(floorH * 0.52, 1.55);
-      for (const wx of [-w * 0.3, w * 0.3]) {
-        const frame = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.15, 0.08), matPants);
-        frame.position.set(wx, wy, d / 2 + 0.11);
-        grp.add(frame);
-        const glass = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.92, 0.1), matGlass);
-        glass.position.set(wx, wy, d / 2 + 0.15);
-        grp.add(glass);
-      }
+      // плоскость фасада — по внешней оболочке корпуса (скругление 0.16 м выступает за w/2, d/2)
+      for (const wx of [-w * 0.3, w * 0.3]) propWindow(grp, { x: wx, y: wy, z: d / 2 + 0.16 });
       // окна на боковой грани — её тоже видно сверху под 45°
-      for (const wz of [-d * 0.26, d * 0.24]) {
-        const frame = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.15, 1.15), matPants);
-        frame.position.set(w / 2 + 0.11, wy, wz);
-        grp.add(frame);
-        const glass = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.92, 0.92), matGlass);
-        glass.position.set(w / 2 + 0.15, wy, wz);
-        grp.add(glass);
-      }
+      for (const wz of [-d * 0.26, d * 0.24]) propWindow(grp, { x: w / 2 + 0.16, y: wy, z: wz, rotY: Math.PI / 2 });
     }
   }
   g.add(grp);
@@ -2159,14 +2331,25 @@ function registerCrown(mesh, r, tree) {
   fadeCrowns.push({ mesh, mat, edge, emat, r, op: 1, tree });
 }
 
+// точки, которые прячет крона или трибуна: манекен (круг PERSON_R на высоте 1 м)
+// и косилка (круг DECK_R на высоте 0.5 м) — с их габаритами, а не одной точкой
+const FADE_PROBE = [
+  { x: 0, y: 1.0, z: 0, r: PERSON_R, who: 'char' },
+  { x: 0, y: 0.5, z: 0, r: DECK_R, who: 'deck' },
+];
+function fadeProbes() {
+  const [cx, cz] = charWorldXZ();
+  FADE_PROBE[0].x = cx; FADE_PROBE[0].z = cz;
+  FADE_PROBE[1].x = state.x; FADE_PROBE[1].z = state.z;
+  return FADE_PROBE;
+}
+const FADE_RANGE = 1.6;   // радиус детекции кроны и трибуны ×1.6
+
 function updateCrownFade(dt) {
   if (!fadeCrowns.length) return;
   camera.updateMatrixWorld();          // и matrixWorldInverse для project()
-  const [cx, cz] = charWorldXZ();
-  _fcChar.set(cx, 1.0, cz);
-  _fcCharNdc.copy(_fcChar).project(camera);
+  const probes = fadeProbes();
   camera.getWorldDirection(_fcDir);
-  const charDepth = _fcChar.dot(_fcDir);
   const pxPerWorld = innerHeight / (2 * viewHalfH);
   const step = Math.max(0, Math.min(1, dt / 0.25));   // в ноль/единицу за 0.25 с
   // крона — это все шары одного дерева: гасим их вместе, иначе закрывающий шар
@@ -2174,10 +2357,19 @@ function updateCrownFade(dt) {
   for (const c of fadeCrowns) {
     c.mesh.getWorldPosition(_fcCrown);
     _fcCrownNdc.copy(_fcCrown).project(camera);
-    const dx = (_fcCrownNdc.x - _fcCharNdc.x) * innerWidth / 2;
-    const dy = (_fcCrownNdc.y - _fcCharNdc.y) * innerHeight / 2;
-    if (Math.hypot(dx, dy) < c.r * pxPerWorld * 1.1
-      && _fcCrown.dot(_fcDir) < charDepth) c.tree.fade = true;   // крона ближе манекена
+    const crownDepth = _fcCrown.dot(_fcDir);
+    for (const pr of probes) {
+      _fcChar.set(pr.x, pr.y, pr.z);
+      _fcCharNdc.copy(_fcChar).project(camera);
+      const dx = (_fcCrownNdc.x - _fcCharNdc.x) * innerWidth / 2;
+      const dy = (_fcCrownNdc.y - _fcCharNdc.y) * innerHeight / 2;
+      // радиус детекции: крона ×1.6, плюс полуширина косилки или манекена на экране
+      const reach = c.r * pxPerWorld * 1.1 * FADE_RANGE + pr.r * pxPerWorld;
+      if (Math.hypot(dx, dy) < reach && crownDepth < _fcChar.dot(_fcDir)) {
+        c.tree.fade = true;            // крона ближе точки
+        break;
+      }
+    }
   }
   for (const c of fadeCrowns) {
     const want = c.tree.fade ? CROWN_ALPHA : 1;
@@ -2219,25 +2411,33 @@ function registerStandFade(mesh, grp, st, top) {
 function updateStandFade(dt) {
   if (!fadeStands.length) return;
   camera.updateMatrixWorld();
-  const [cx, cz] = charWorldXZ();
-  const ox = camera.position.x - cx, oy = camera.position.y - 1.0, oz = camera.position.z - cz;
-  const len = Math.hypot(ox, oy, oz) || 1;
-  const dx = ox / len, dy = oy / len, dz = oz / len;
   const step = Math.max(0, Math.min(1, dt / 0.25));
+  const probes = fadeProbes();
   for (const s of fadeStands) {
-    // луч от манекена к камере пересекает коробку трибуны? тогда она его закрывает
+    // луч от точки (манекен, косилка и их края) к камере пересекает коробку трибуны?
+    // тогда она закрывает
     const b = s.box;
-    let t0 = 0, t1 = len;
-    for (const [o, d, lo, hi] of [[cx, dx, b.x - b.w / 2, b.x + b.w / 2],
-                                  [1.0, dy, 0, s.h],
-                                  [cz, dz, b.z - b.d / 2, b.z + b.d / 2]]) {
-      if (Math.abs(d) < 1e-6) { if (o < lo || o > hi) { t0 = 1; t1 = -1; break; } continue; }
-      let ta = (lo - o) / d, tb = (hi - o) / d;
-      if (ta > tb) { const q = ta; ta = tb; tb = q; }
-      t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
-      if (t0 > t1) break;
+    let covers = false;
+    for (const pr of probes) {
+      for (const [ox0, oz0] of [[0, 0], [pr.r, 0], [-pr.r, 0], [0, pr.r], [0, -pr.r]]) {
+        if (covers) break;
+        const px = pr.x + ox0, pz = pr.z + oz0;
+        const ox = camera.position.x - px, oy = camera.position.y - pr.y, oz = camera.position.z - pz;
+        const len = Math.hypot(ox, oy, oz) || 1;
+        const dx = ox / len, dy = oy / len, dz = oz / len;
+        let t0 = 0, t1 = len;
+        for (const [o, d, lo, hi] of [[px, dx, b.x - b.w / 2, b.x + b.w / 2],
+                                      [pr.y, dy, 0, s.h],
+                                      [pz, dz, b.z - b.d / 2, b.z + b.d / 2]]) {
+          if (Math.abs(d) < 1e-6) { if (o < lo || o > hi) { t0 = 1; t1 = -1; break; } continue; }
+          let ta = (lo - o) / d, tb = (hi - o) / d;
+          if (ta > tb) { const q = ta; ta = tb; tb = q; }
+          t0 = Math.max(t0, ta); t1 = Math.min(t1, tb);
+          if (t0 > t1) break;
+        }
+        if (t0 <= t1 && t0 < len && t0 > 0.05) covers = true;
+      }
     }
-    const covers = t0 <= t1 && t0 < len && t0 > 0.05;
     const want = covers ? CROWN_ALPHA : 1;
     if (s.op !== want) {
       s.op = want < s.op ? Math.max(want, s.op - step) : Math.min(want, s.op + step);
@@ -2429,26 +2629,30 @@ function propTable(g, sink, { x, z, yaw = 0 }) {
 }
 
 // ---------- крыльцо: площадка со ступенью и перилами (без навеса, чтобы не закрывать дверь) ----------
-function propPorch(g, sink, { x, z, w = 2.4, d = 1.2, yaw = 0 }) {
+// след крыльца у дома: открытое крыльцо — две бетонные ступени по ширине двери,
+// от линии фасада; крытая веранда — свой прямоугольник из данных участка
+function porchFootprint(P) {
+  if (P.covered) return { x: P.x, z: P.z, w: P.w, d: P.d };
+  const d = 0.6;
+  return { x: P.x, z: plot.lines.house_front + d / 2, w: 1.2, d };
+}
+
+// крыльцо: бетонные ступени (2 по 0.17 м, ближняя к дому выше) по ширине двери
+// и небольшой козырёк над дверью; без деревянных стоек
+function propPorch(g, sink, P) {
+  const fp = porchFootprint(P), hf = plot.lines.house_front;
   const grp = new THREE.Group();
-  grp.position.set(x, 0, z);
-  grp.rotation.y = yaw;
-  const slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.18, d), matKerb);
-  slab.position.y = 0.09;
-  grp.add(outlined(slab));
-  const step = new THREE.Mesh(new THREE.BoxGeometry(w - 0.6, 0.09, 0.34), matKerb);
-  step.position.set(0, 0.045, d / 2 + 0.2);
-  grp.add(outlined(step));
-  for (const px of [-w / 2 + 0.12, w / 2 - 0.12]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.86, 0.09), matWoodDark);
-    post.position.set(px, 0.61, d / 2 - 0.1);
-    grp.add(outlined(post));
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.55), matWood);
-    rail.position.set(px, 1.0, d / 2 - 0.32);
-    grp.add(outlined(rail));
+  for (const [zc, top] of [[hf + 0.15, 0.34], [hf + 0.45, 0.17]]) {
+    const st = new THREE.Mesh(new THREE.BoxGeometry(fp.w, top, 0.3), matConcrete);
+    st.position.set(fp.x, top / 2, zc);
+    grp.add(outlined(st));
   }
+  // козырёк: тонкая плита на уровне верха наличника, без опор
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(fp.w + 0.4, 0.08, 0.7), matRoof);
+  canopy.position.set(fp.x, 2.45, hf + 0.35);
+  grp.add(outlined(canopy));
   g.add(grp);
-  shBox(sink, x, z, w, d + 0.4, 1.0, yaw);
+  shBox(sink, fp.x, fp.z, fp.w, fp.d, 0.34);
   return grp;
 }
 
@@ -2626,9 +2830,27 @@ function propGarage(g, sink, r) {
 }
 
 // гараж пригорода: ворота открыты — настоящий проём, внутри темно (F9a)
-const matGarageWall = new THREE.MeshBasicMaterial({ color: 0x3a3027 });
-const matGarageFloor = new THREE.MeshBasicMaterial({ color: 0x4a4238 });
-const matGarageCeil = new THREE.MeshBasicMaterial({ color: 0x2c251e });
+// интерьер гаража: светлые поверхности, свет идёт от проёма, вглубь затухает
+// вершинным цветом (без источников света); материал без освещения
+const matGarageLit = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+// плоскость интерьера с вершинным градиентом: у проёма (+z) светлее, у задней стены
+// темнее; к потолку чуть темнее. d — глубина гаража, H — высота стен
+function garageLitPlane(grp, pw, ph, px, py, pz, rx, ry, base, d, H) {
+  const geo = new THREE.PlaneGeometry(pw, ph, 6, 6);
+  const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, 0));
+  m.setPosition(px, py, pz);
+  geo.applyMatrix4(m);
+  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
+  const c = new THREE.Color(base);
+  for (let i = 0; i < pos.count; i++) {
+    const depth = THREE.MathUtils.clamp((d / 2 - pos.getZ(i)) / d, 0, 1);
+    const hN = THREE.MathUtils.clamp(pos.getY(i) / H, 0, 1);
+    const k = (1 - 0.55 * depth) * (0.9 + 0.1 * hN);
+    col[i * 3] = c.r * k; col[i * 3 + 1] = c.g * k; col[i * 3 + 2] = c.b * k;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  grp.add(new THREE.Mesh(geo, matGarageLit));
+}
 function propGarageOpen(g, sink, { x, z, w, d, wall = 0.2 }) {
   const grp = new THREE.Group();
   grp.position.set(x, 0, z);
@@ -2643,24 +2865,31 @@ function propGarageOpen(g, sink, { x, z, w, d, wall = 0.2 }) {
   const lintel = new THREE.Mesh(new THREE.BoxGeometry(w, H - OPEN_H, t), matWall);
   lintel.position.set(0, OPEN_H + (H - OPEN_H) / 2, d / 2 - t / 2);
   grp.add(outlined(lintel));
-  // внутренние грани стен, пол и потолок — тёмные, чтобы проём читался глубиной
-  const inPlane = (pw, ph, px, py, pz, ry, mat) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), mat);
-    m.position.set(px, py, pz);
-    m.rotation.y = ry;
-    grp.add(m);
-  };
-  inPlane(iw, H, 0, H / 2, -d / 2 + t + 0.002, 0, matGarageWall);
-  inPlane(id, H, -w / 2 + t + 0.002, H / 2, 0, Math.PI / 2, matGarageWall);
-  inPlane(id, H, w / 2 - t - 0.002, H / 2, 0, -Math.PI / 2, matGarageWall);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(iw, id), matGarageFloor);
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = 0.006;
-  grp.add(floor);
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(iw, id), matGarageCeil);
-  ceil.rotation.x = Math.PI / 2;
-  ceil.position.y = 2.2;
-  grp.add(ceil);
+  // светлый интерьер: внутренние грани стен, бетонный пол и потолок с затуханием к глубине
+  garageLitPlane(grp, iw, H, 0, H / 2, -d / 2 + t + 0.002, 0, 0, 0xefe9d6, id, H);
+  garageLitPlane(grp, id, H, -w / 2 + t + 0.002, H / 2, 0, 0, Math.PI / 2, 0xefe9d6, id, H);
+  garageLitPlane(grp, id, H, w / 2 - t - 0.002, H / 2, 0, 0, -Math.PI / 2, 0xefe9d6, id, H);
+  garageLitPlane(grp, iw, id, 0, 0.006, 0, -Math.PI / 2, 0, 0xd9d3c3, id, H);
+  garageLitPlane(grp, iw, id, 0, 2.2, 0, Math.PI / 2, 0, 0xf6f2e6, id, H);
+  // немного вещей: стеллаж у левой стены, канистра на нижней полке, шланг на полу
+  const shelfX = -w / 2 + t + 0.25, shelfZ = -d / 2 + t + 0.22;
+  for (const sy of [0.55, 1.15, 1.7]) {
+    const board = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.035, 0.4), matWood);
+    board.position.set(shelfX, sy, shelfZ);
+    grp.add(outlined(board));
+  }
+  for (const px of [-0.43, 0.43]) {
+    const up = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.7, 0.04), matWoodDark);
+    up.position.set(shelfX + px, 0.85, shelfZ + 0.16);
+    grp.add(up);
+  }
+  const canister = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.3, 12), toon(0xc8452b));
+  canister.position.set(shelfX - 0.2, 0.55 + 0.018 + 0.15, shelfZ);
+  grp.add(outlined(canister));
+  const hose = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.022, 8, 28), matInk);
+  hose.rotation.x = Math.PI / 2;
+  hose.position.set(w / 2 - t - 0.4, 0.03, 0.1);
+  grp.add(hose);
   // поднятая подъёмная дверь: панель под потолком у входа, видна снизу через проём
   const upDoor = new THREE.Mesh(new THREE.BoxGeometry(w - 0.3, 0.05, 2.0), matWall);
   upDoor.position.set(0, 2.34, d / 2 - 1.0);
@@ -2767,7 +2996,7 @@ function buildSuburb(g, sink) {
   for (const ga of (P.garages || [])) propGarageOpen(g, sink, ga);
   if (P.porch) {
     if (P.porch.covered) propVeranda(g, sink, P.porch);
-    else propPorch(g, sink, { ...P.porch, yaw: 0 });
+    else propPorch(g, sink, P.porch);
   }
 
   // деревья и кусты
@@ -2775,12 +3004,23 @@ function buildSuburb(g, sink) {
   for (const b of (P.bushes || [])) propBush(g, sink, { x: b.x, z: b.z, s: b.r / 0.72 });
   // кусты по кругу островной клумбы
   for (const b of (P.beds || [])) {
-    if (b.kind && /^island bed/.test(b.kind) && b.r) {
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2 + 0.35;
-        propBush(g, sink, { x: b.x + Math.cos(a) * (b.r - 0.7), z: b.z + Math.sin(a) * (b.r - 0.7), s: 0.62 });
+    if (isIslandBed(b)) for (const ib of islandBushes(b)) propBush(g, sink, ib);
+  }
+  // сад за внутренним забором: грядки с бортиком, кусты и деревце
+  const garden = innerGarden();
+  if (garden) {
+    for (const b of garden.beds) {
+      propFlat(g, b.w, b.d, b.x, b.z, matSoil, 0.006);
+      for (const [dx, dz, w, d] of [[0, b.d / 2, b.w, 0.06], [0, -b.d / 2, b.w, 0.06],
+                                    [b.w / 2, 0, 0.06, b.d], [-b.w / 2, 0, 0.06, b.d]]) {
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, d), matWood);
+        edge.position.set(b.x + dx, 0.07, b.z + dz);
+        g.add(outlined(edge));
       }
+      for (const px of [-b.w / 4, b.w / 4]) propBush(g, sink, { x: b.x + px, z: b.z, s: 0.45 });
     }
+    for (const b of garden.bushes) propBush(g, sink, { x: b.x, z: b.z, s: b.r / 0.72 });
+    for (const t of garden.trees) propTreeV2(g, sink, t);
   }
   if (P.mailbox) propMailbox(g, sink, P.mailbox);
 
@@ -3263,7 +3503,10 @@ function suburbLayoutProblems() {
   const solids = [];
   if (P.house) solids.push(R(P.house.x, P.house.z, P.house.w, P.house.d, 'дом'));
   for (const ga of (P.garages || [])) solids.push(R(ga.x, ga.z, ga.w, ga.d, 'гараж'));
-  if (P.porch) solids.push(R(P.porch.x, P.porch.z, P.porch.w, P.porch.d, P.porch.covered ? 'веранда' : 'крыльцо'));
+  if (P.porch) {
+    const fp = porchFootprint(P.porch);
+    solids.push(R(fp.x, fp.z, fp.w, fp.d, P.porch.covered ? 'веранда' : 'крыльцо'));
+  }
   if (P.drive) solids.push(R(P.drive.x, P.drive.z, P.drive.w, P.drive.d, 'драйвей'));
   (P.walks || []).forEach((w, i) => solids.push(R(w.x, w.z, w.w, w.d, w.name || `дорожка ${i + 1}`)));
   for (const b of (P.beds || [])) if (b.w && b.d) solids.push(R(b.x, b.z, b.w, b.d, 'клумба'));
@@ -4891,6 +5134,8 @@ window.__MOW = {
   get mask() { return { ...mask }; },
   maskFullUpload() { maskFullUpload(); renderFrame(); },
   get state() { return { ...state }; },
+  // диагностика коллизий: препятствия текущего участка (копии)
+  get obstacles() { return OBSTACLES.map(o => ({ ...o })); },
   keys,
   get motor() { return { on: motor.on, crank: +motor.crank.toFixed(3), sound: { ...SFX.status } }; },
   sfx: SFX,
