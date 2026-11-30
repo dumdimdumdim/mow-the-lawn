@@ -1113,7 +1113,8 @@ function ensureArmReach() {
 // Разворот на месте крутит heading самой косилки (позиция не меняется).
 // Фигура всегда позади рукоятки (CHAR_BACK по heading) и в мире идёт по дуге
 // радиуса CHAR_BACK вокруг центра косилки; руки остаются на грипе.
-const PIVOT_RATE = 1.2;                // рад/с разворота косилки на месте
+const PIVOT_RATE = 0.95;               // рад/с разворота косилки на месте
+const PIVOT_OFF = 0.62;                // точка разворота позади центра косилки, м
 const HIP_Y = 0.88;                    // высота бедра в локальных координатах фигуры
 const THIGH_L = 0.46, SHIN_L = 0.42;   // звенья IK: бедро→колено, колено→лодыжка
 const LEG_REACH = THIGH_L + SHIN_L;
@@ -1315,54 +1316,52 @@ function clipGait(dt, v, yawRate) {
   gait.phase = (g.t / g.clip.dur) * Math.PI * 2 % (Math.PI * 2);
 }
 
-// разворот на месте: короткие переступающие шаги по дуге вокруг косилки.
-// Корпус смотрит на рукоятку, стопы — носками по курсу. Дуга идёт вдоль линии таза,
-// поэтому шаг — боковой: отставшая стопа (дальше всех назад по дуге) переносится
-// вперёд, на шаг SHUFFLE_STEP от другой стопы. Опорная стопа стоит в мире, не скользит.
-const SHUFFLE_STEP = 0.19;   // шаг по дуге = ширина таза, м
-const SHUFFLE_TRIG = 0.09;   // отставание стопы от центра фигуры, при котором она переносится, м
-const SHUFFLE_T = 0.12;      // длительность переноса стопы, с
+// разворот на месте: приставной шаг вбок по дуге (корпус смотрит на рукоятку).
+// Ведущая стопа (впереди по ходу дуги) отходит в сторону, потом вторая подтягивается
+// к ней; опорная стоит в мире, не скользит. Шаг крупный и неторопливый, ноги не
+// перекрещиваются: ведущая всегда впереди, ведомая — позади.
+const SIDE_OUT = 0.33;       // куда ставим ведущую стопу: от центра фигуры вперёд по дуге, м
+const SIDE_IN = 0.02;        // куда подтягиваем ведомую: позади центра, м
+const SIDE_TRIG_L = 0.05;    // ведущая отстала до этой точки — шагает
+const SIDE_TRIG_T = -0.21;   // ведомая отстала до этой точки — подтягивается
+const SIDE_T = 0.28;         // длительность переноса стопы, с
 const shuffle = { idx: -1, t: 0, from: new THREE.Vector3(), to: new THREE.Vector3() };
 function pivotShuffle(dt) {
   const h = pose.angle, sg = Math.sign(gait.yawRate) || 1;
-  // направление движения фигуры по дуге: dP/dh, со знаком поворота
+  // направление движения фигуры по дуге (вдоль линии таза), со знаком поворота
   const ex = -Math.cos(h) * sg, ez = Math.sin(h) * sg;
   const [cx, cz] = charWorldXZ();
   if (CLIP.gen) { CLIP.gen = null; CLIP.old = null; CLIP.snap = null; CLIP.blend = 1; CLIP.bob = 0; }
   if (shuffle.idx < 0) {
-    // отставшая стопа: самая дальняя назад по дуге относительно центра фигуры
-    let best = -1, bestP = Infinity;
-    for (let i = 0; i < 2; i++) {
-      const f = gait.feet[i];
-      const pr = (f.sole.x - cx) * ex + (f.sole.z - cz) * ez;
-      if (pr < bestP) { bestP = pr; best = i; }
-    }
-    if (bestP < -SHUFFLE_TRIG) {
-      const f = gait.feet[best], o = gait.feet[1 - best];
-      shuffle.idx = best; shuffle.t = 0;
-      shuffle.from.copy(f.sole);
-      // посадка — от центра фигуры (полшага вперёд по дуге), а не от соседней стопы:
-      // иначе ошибки посадок копятся, и стопы уходят от таза на дуге
-      shuffle.to.set(cx + ex * SHUFFLE_STEP / 2, 0, cz + ez * SHUFFLE_STEP / 2);
+    const pr = gait.feet.map(f => (f.sole.x - cx) * ex + (f.sole.z - cz) * ez);
+    const lead = pr[0] >= pr[1] ? 0 : 1, trail = 1 - lead;
+    let idx = -1, to = 0;
+    if (pr[lead] < SIDE_TRIG_L) { idx = lead; to = SIDE_OUT; }
+    else if (pr[trail] < SIDE_TRIG_T) { idx = trail; to = -SIDE_IN; }
+    if (idx >= 0) {
+      const f = gait.feet[idx];
+      // поперёк дуги стопа остаётся на линии таза (без сноса к/от косилки)
+      shuffle.idx = idx; shuffle.t = 0; shuffle.from.copy(f.sole);
+      shuffle.to.set(cx + ex * (to + 0.3 * SIDE_T * Math.abs(gait.charSpeed)), 0,
+                     cz + ez * (to + 0.3 * SIDE_T * Math.abs(gait.charSpeed)));
       f.mode = 'swing';
     }
   }
   for (let i = 0; i < 2; i++) {
     const f = gait.feet[i];
-    f.yaw = h;                                   // носки по курсу, без выкрута
+    // носки по курсу косилки; лёгкий доворот по ходу дуги на маховой
+    f.yaw = h;
     if (i === shuffle.idx) {
-      shuffle.t = Math.min(1, shuffle.t + dt / SHUFFLE_T);
+      shuffle.t = Math.min(1, shuffle.t + dt / SIDE_T);
       const s = shuffle.t, e = smooth01(s);
       f.sole.lerpVectors(shuffle.from, shuffle.to, e);
-      f.sole.y = 0.045 * Math.sin(Math.PI * s);
-      if (s >= 1) {
-        f.sole.y = 0; f.mode = 'stance'; shuffle.idx = -1; gait.steps++;
-      }
+      f.sole.y = 0.06 * Math.sin(Math.PI * s);
+      if (s >= 1) { f.sole.y = 0; f.mode = 'stance'; shuffle.idx = -1; gait.steps++; }
     } else {
       f.sole.y = 0; f.mode = 'stance';
     }
   }
-  gait.phase = (gait.phase + dt * Math.PI * 3) % (Math.PI * 2);
+  gait.phase = (gait.phase + dt * Math.PI * 2) % (Math.PI * 2);
 }
 
 function updateGait(dt) {
@@ -1803,7 +1802,12 @@ function physicsStep(dt) {
   // (позиция не меняется), фигура позади рукоятки идёт по дуге вокруг центра
   const pivotNow = !keys.up && !keys.down && state.speed === 0 && steer !== 0;
   if (pivotNow) {
+    // разворот на месте — вокруг точки PIVOT_OFF позади центра (как косилку
+    // разворачивают на задних колёсах): фигуре идти по малой дуге, без семенения
+    const px = state.x - Math.sin(state.heading) * PIVOT_OFF, pz = state.z - Math.cos(state.heading) * PIVOT_OFF;
     state.heading += steer * PIVOT_RATE * dt;
+    state.x = px + Math.sin(state.heading) * PIVOT_OFF;
+    state.z = pz + Math.cos(state.heading) * PIVOT_OFF;
   } else {
     const sf = 0.35 + 0.65 * Math.min(Math.abs(state.speed) / MAX_SPEED, 1);
     state.heading += steer * TURN_RATE * sf * dt * Math.sign(state.speed || 1);
@@ -5157,6 +5161,29 @@ function renderPick() {
     btn.setAttribute('aria-selected', String(i === startPick));
   }
 }
+// иконки участков на стартовом экране: тушь 2px + цвета игры (крыша, стены, газон)
+const INK = 'stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"';
+const START_ICON = {
+  2: `<svg viewBox="0 0 48 36" aria-hidden="true"><path d="M3 32h42" ${INK} fill="none"/>
+    <rect x="4" y="27" width="40" height="5" fill="#8fbf3a" stroke="none"/>
+    <path d="M14 27V17h20v10z" fill="#f3e2b0" ${INK}/><path d="M11 18l13-9 13 9z" fill="#c8502f" ${INK}/>
+    <path d="M22 27v-6h4v6" fill="#7a5a3a" ${INK}/><path d="M3 32h42" ${INK} fill="none"/></svg>`,
+  1: `<svg viewBox="0 0 48 36" aria-hidden="true"><rect x="3" y="27" width="42" height="5" fill="#8fbf3a"/>
+    <path d="M8 27V15h20v12z" fill="#f3e2b0" ${INK}/><path d="M5 16l13-9 13 9z" fill="#c8502f" ${INK}/>
+    <path d="M28 27v-8h12v8z" fill="#f3e2b0" ${INK}/><path d="M27 20l7-4 7 4z" fill="#c8502f" ${INK}/>
+    <path d="M31 27v-5h6v5" fill="#d9d3c4" ${INK}/><path d="M16 27v-6h4v6" fill="#7a5a3a" ${INK}/>
+    <path d="M3 32h42" ${INK} fill="none"/></svg>`,
+  0: `<svg viewBox="0 0 48 36" aria-hidden="true"><rect x="2" y="27" width="44" height="5" fill="#8fbf3a"/>
+    <circle cx="8" cy="17" r="5.5" fill="#4f8a2c" ${INK}/><path d="M8 23v4" ${INK}/>
+    <path d="M14 27V14h22v13z" fill="#f3e2b0" ${INK}/><path d="M11 15l14-9 14 9z" fill="#c8502f" ${INK}/>
+    <path d="M36 27v-9h9v9z" fill="#f3e2b0" ${INK}/><path d="M35 19l5.5-4 5.5 4z" fill="#c8502f" ${INK}/>
+    <path d="M23 27v-6h4v6" fill="#7a5a3a" ${INK}/><path d="M17 18h4v3h-4zM29 18h4v3h-4z" fill="#cfe3ea" ${INK}/>
+    <path d="M2 32h44" ${INK} fill="none"/></svg>`,
+  3: `<svg viewBox="0 0 48 36" aria-hidden="true"><rect x="3" y="7" width="42" height="24" rx="1.5" fill="#8fbf3a" ${INK}/>
+    <path d="M24 7v24" stroke="#fff" stroke-width="1.6"/><circle cx="24" cy="19" r="4.5" fill="none" stroke="#fff" stroke-width="1.6"/>
+    <path d="M3 13h6v12H3M45 13h-6v12h6" fill="none" stroke="#fff" stroke-width="1.6"/>
+    <rect x="3" y="7" width="42" height="24" rx="1.5" fill="none" ${INK}/></svg>`,
+};
 if (startPlotsEl) {
   for (const i of START_ORDER) {
     const P = PLOTS[i];
@@ -5169,7 +5196,8 @@ if (startPlotsEl) {
     const m = document.createElement('span'); m.className = 'm';
     const area = P.mow_area_m2 || (P.lawns || []).reduce((a, L) => a + L.w * L.d, 0);
     m.textContent = `${Math.round(area)} m² · ${START_TIME[i]}`;
-    btn.append(n, m);
+    const ic = document.createElement('span'); ic.className = 'ic'; ic.innerHTML = START_ICON[i] || '';
+    btn.append(ic, n, m);
     btn.addEventListener('click', e => {
       e.stopPropagation();
       startPick = i;
