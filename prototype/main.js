@@ -264,6 +264,14 @@ function addSuburbObstacles() {
     OBSTACLES.push({ x: ga.x, z: ga.z - ga.d / 2 + t / 2, w: ga.w, d: t, pad: 0 });   // задняя стена
     OBSTACLES.push({ x: ga.x - ga.w / 2 + t / 2, z: ga.z, w: t, d: ga.d, pad: 0 });   // левая
     OBSTACLES.push({ x: ga.x + ga.w / 2 - t / 2, z: ga.z, w: t, d: ga.d, pad: 0 });   // правая
+    // узкая щель между боковой стеной гаража и забором участка (< 1.5 м) — туда
+    // косилка не проходит и застревает; закрываем её целиком
+    for (const sg of [-1, 1]) {
+      const wallX = ga.x + sg * ga.w / 2, fenceX = sg * P.w / 2, gap = Math.abs(fenceX - wallX);
+      if (gap > 0.01 && gap < 1.5) {
+        OBSTACLES.push({ x: (wallX + fenceX) / 2, z: ga.z, w: gap, d: ga.d, pad: 0 });
+      }
+    }
   }
   if (P.porch) {
     // веранда и крыльцо — препятствие целиком
@@ -319,12 +327,14 @@ function addSuburbObstacles() {
 
 // декоративный сад за внутренним забором Small: грядки (с бортиком), пара кустов и
 // деревце; газона нет, его не стригут. Координаты — в зоне за фасадом.
+// Грядки сдвинуты к дому и дерево выведено из заднего угла: иначе косилка, прижатая
+// к заднему забору, упиралась в грядку и дерево (проход за грядками ~1.3 м)
 function innerGarden() {
   if (plot.key !== INNER_FENCE_PLOT) return null;
   return {
-    beds: [{ x: -2.5, z: -10.6, w: 2.4, d: 1.0 }, { x: 1.0, z: -10.6, w: 2.4, d: 1.0 }],
+    beds: [{ x: -2.5, z: -10.1, w: 2.4, d: 1.0 }, { x: 1.0, z: -10.1, w: 2.4, d: 1.0 }],
     bushes: [{ x: -6.3, z: -9.0, r: 0.6 }, { x: 3.0, z: -11.2, r: 0.55 }],
-    trees: [{ x: -6.1, z: -10.9, canopy: 1.3, trunk: 0.14 }],
+    trees: [{ x: -4.9, z: -11.0, canopy: 1.3, trunk: 0.14 }],
   };
 }
 
@@ -1741,7 +1751,10 @@ function lawnDistance(x, z) {
 // выталкивание круга (px, pz, r) из препятствия o: поправка [dx, dz] или null.
 // Прямоугольник с pad расширяем; если центр снаружи — по нормали к ближайшей
 // точке (скольжение вдоль стены, без дрожания), если внутри — по короткой оси.
-function pushOutOf(o, px, pz, r) {
+// hint — смещение косилки от центра препятствия: фигуру выталкиваем на её сторону,
+// если это небольшой сдвиг (тонкий забор по диагонали)
+const SIDE_PUSH_MAX = 1.5;
+function pushOutOf(o, px, pz, r, hint) {
   if (o.circle) {
     const dx = px - o.x, dz = pz - o.z;
     const d = Math.hypot(dx, dz) || 1e-6;
@@ -1756,6 +1769,17 @@ function pushOutOf(o, px, pz, r) {
   const ez = lz - THREE.MathUtils.clamp(lz, -hz, hz);
   const d2 = ex * ex + ez * ez;
   if (d2 >= r * r) return null;
+  if (hint) {
+    // фигура выталкивается через ту грань, за которой уже стоит косилка (не через
+    // соседнюю стену: веранда у дома, забор по диагонали); сдвиг не длиннее SIDE_PUSH_MAX
+    const cands = [];
+    if (Math.abs(hint[0]) > hx) cands.push([Math.sign(hint[0]) * (hx + r) - lx, 0]);
+    if (Math.abs(hint[1]) > hz) cands.push([0, Math.sign(hint[1]) * (hz + r) - lz]);
+    if (cands.length) {
+      const best = cands.reduce((a, b) => (Math.hypot(a[0], a[1]) <= Math.hypot(b[0], b[1]) ? a : b));
+      if (Math.hypot(best[0], best[1]) <= SIDE_PUSH_MAX) return best;
+    }
+  }
   if (d2 < 1e-12) {
     // центр уже внутри: выталкиваем по ближайшей грани
     const gx = hx - Math.abs(lx), gz = hz - Math.abs(lz);
@@ -1771,13 +1795,13 @@ function pushOutOf(o, px, pz, r) {
 // обратно в соседнее препятствие
 function resolveObstacles() {
   const sx = Math.sin(state.heading) * CHAR_BACK, cz = Math.cos(state.heading) * CHAR_BACK;
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 5; pass++) {
     for (const o of OBSTACLES) {
       const c = pushOutOf(o, state.x, state.z, DECK_R);
       if (c) { state.x += c[0]; state.z += c[1]; }
     }
     for (const o of OBSTACLES) {
-      const c = pushOutOf(o, state.x - sx, state.z - cz, PERSON_R);
+      const c = pushOutOf(o, state.x - sx, state.z - cz, PERSON_R, [state.x - o.x, state.z - o.z]);
       if (c) { state.x += c[0]; state.z += c[1]; }
     }
   }
@@ -1832,11 +1856,16 @@ function physicsStep(dt) {
       }
       return zMin;
     };
-    state.x = THREE.MathUtils.clamp(state.x + dx, -limX, limX);
-    state.z = THREE.MathUtils.clamp(state.z + dz, zMinAt(), zMax);
+    // пределы по центру косилки с учётом манекена: он в CHAR_BACK позади по heading,
+    // иначе при курсе по диагонали фигура выходит за боковой и задний забор
+    const cbx = Math.sin(state.heading) * CHAR_BACK, cbz = Math.cos(state.heading) * CHAR_BACK;
+    const xLo = () => -limX + Math.max(0, cbx), xHi = () => limX + Math.min(0, cbx);
+    const zLo = () => zMinAt() + Math.max(0, cbz), zHi = () => zMax + Math.min(0, cbz);
+    state.x = THREE.MathUtils.clamp(state.x + dx, xLo(), xHi());
+    state.z = THREE.MathUtils.clamp(state.z + dz, zLo(), zHi());
     resolveObstacles();
-    state.x = THREE.MathUtils.clamp(state.x, -limX, limX);   // zMin зависит от нового x
-    state.z = THREE.MathUtils.clamp(state.z, zMinAt(), zMax);
+    state.x = THREE.MathUtils.clamp(state.x, xLo(), xHi());   // zMin зависит от нового x
+    state.z = THREE.MathUtils.clamp(state.z, zLo(), zHi());
   } else if (BOUNDS) {
     // усадьба: ездить можно по всему двору внутри забора, дом — препятствие.
     // Пределы направленные: манекен идёт в 1.02 м позади, поэтому к забору
