@@ -1661,6 +1661,8 @@ function stampHere() {
   prevBlade = [bx, bz];
 }
 function reset() {
+  savedMasks.delete(plotIndex);
+  resetDone();
   state.x = START.x; state.z = START.z; state.heading = START.heading;
   state.speed = 0; state.walkPhase = 0; state.distance = 0;
   mowGuide = null; guidePause = 0;
@@ -1832,13 +1834,14 @@ function resolveObstacles() {
 }
 
 function physicsStep(dt) {
+  if (menuUI.doneOpen || menu.open || yardPickerPending) return;
   if (motor.crank > 0) {
     motor.crank = Math.max(0, motor.crank - dt);
     if (motor.crank === 0) updateEngineUI();   // «пуск…» → «вкл»
   }
   const running = motor.on && motor.crank <= 0;   // нож — только на работающем
   // катить косилку можно и с заглушённым двигателем (толкаем), просто без среза
-  const canMove = !menu.open && !transitionBusy;
+  const canMove = !transitionBusy;
   const target = canMove ? (keys.up ? MAX_SPEED : (keys.down ? REV_SPEED : 0)) : 0;
   const acc = target > state.speed ? 1.2 : 2.5;   // разгон / торможение, м/с²
   const v0 = state.speed;
@@ -1846,7 +1849,7 @@ function physicsStep(dt) {
   gait.dv = (state.speed - v0) / Math.max(dt, 1e-6);
   if (!keys.up && !keys.down && Math.abs(state.speed) < 0.02) state.speed = 0;
 
-  const steer = menu.open ? 0 : (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
+  const steer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
   // разворот на месте: без up/down и на стоянке косилка крутит heading на месте
   // (позиция не меняется), фигура позади рукоятки идёт по дуге вокруг центра
   const pivotNow = !keys.up && !keys.down && state.speed === 0 && steer !== 0;
@@ -4492,14 +4495,13 @@ buildProgressRegion();
 const YARD_ORDER = YARD_CATALOG.map(y => y.id);
 const NEXT_YARD = Object.fromEntries(YARD_ORDER.map((id, i) => [id, YARD_ORDER[(i + 1) % YARD_ORDER.length]]));
 let doneShown = false;
-let plotStartedAt = performance.now();
 function hideDone() { menuUI.hideDone(); }
-function resetDone() { doneShown = false; plotStartedAt = performance.now(); hideDone(); }
+function resetDone() { doneShown = false; hideDone(); }
 function showDone() {
-  if (doneShown || !menuUI.hasDone || menu.open || startPending) return;
+  if (doneShown || yardPickerPending || transitionBusy || !menuUI.hasDone || menu.open || startPending) return;
   doneShown = true;
-  const mins = Math.max(1, Math.round((performance.now() - plotStartedAt) / 60000));
-  menuUI.showDone(`${plot.name} · ${mins} min`);
+  clearKeys();
+  menuUI.showDone();
 }
 let lastProgress = '';
 // маска одна на все участки: в прогресс берём прямоугольник текущего газона
@@ -4530,7 +4532,7 @@ function updateProgress(force) {
   else label = String(Math.floor(f * 100));
   const txt = `${label}% mowed`;
   if (force || txt !== lastProgress) {
-    menuUI.setProgress(txt);
+    menuUI.setProgress(txt, label === '100' ? 1 : f);
     lastProgress = txt;
   }
   if (label === '100') showDone();
@@ -4544,15 +4546,15 @@ const menuUI = createMenuUI({
     close: closeMenu,
     toggle: () => (menu.open ? closeMenu() : openMenu('button')),
     switchPlot: plotSwitch,
-    resetPlot: () => { savedMasks.delete(plotIndex); reset(); },
+    resetPlot: reset,
     nextPlot: () => plotSwitch(NEXT_YARD[plotIndex]),
-    again: () => { resetDone(); reset(); doneShown = false; },
+    again: reset,
     updateProgress
   }
 });
 function refreshMenu() { menuUI.refresh(); }
 function openMenu(reason = 'button') {
-  if (menu.open) return;
+  if (menu.open || menuUI.doneOpen || yardPickerPending) return;
   menu.open = true;
   menu.reason = reason;
   keys.up = keys.down = keys.left = keys.right = false;
@@ -4577,6 +4579,19 @@ function closeMenu() {
     if (bd > 0.15) state.heading = Math.atan2(bx - state.x, bz - state.z);
   }
 }
+
+let yardPickerPending = false;
+const chooseYardBtn = document.getElementById('chooseYard');
+if (chooseYardBtn) chooseYardBtn.addEventListener('click', () => {
+  if (!menu.open || yardPickerPending) return;
+  clearKeys();
+  // Leave the mower exactly where it is while the picker is open.
+  menu.open = false;
+  menuUI.closed();
+  yardPickerPending = true;
+  const fractions = Object.fromEntries(YARD_ORDER.map(id => [id, id === plotIndex ? mowedFraction() : savedMasks.get(id)?.pct ?? 0]));
+  window.showYardPicker(plotIndex, fractions);
+});
 
 // переходы (F9b): затемнение до кремового → смена → проявление
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -4657,6 +4672,7 @@ function applyPlot(index) {
   configureMask(plot);
   buildProgressRegion();
   clearMask();
+  resetDone();
   restoreMask(plotIndex);   // уже новый участок: возвращаем его скошенное
   state.x = START.x; state.z = START.z; state.heading = START.heading;
   state.speed = 0; state.distance = 0; state.walkPhase = 0;
@@ -4669,7 +4685,6 @@ function applyPlot(index) {
   updateProgress(true);
   refreshMenu();
   menu.armed = true;
-  resetDone();
   plotApplied = true;
 }
 
@@ -4681,13 +4696,13 @@ const KEYMAP = {
   ArrowRight: 'right', KeyD: 'right',
 };
 addEventListener('keydown', e => {
-  if (startPending || e.defaultPrevented) return;  // стартовый экран сам разбирает клавиши
+  if (startPending || yardPickerPending || e.defaultPrevented) return;  // стартовый экран / выбор участка сами разбирают клавиши
   if (transitionBusy) return;
+  // меню открыто: клавиши игре не принадлежат (Tab по кнопкам должен работать)
+  if (menu.open && e.code !== 'KeyM' && e.code !== 'Escape') return;
   // если фокус остался на кнопке HUD, пробел нажал бы её вместо пуска
   const ae = document.activeElement;
   if (ae && ae.tagName === 'BUTTON' && (e.code === 'Space' || e.code === 'Enter')) ae.blur();
-  // меню открыто: клавиши игре не принадлежат (Tab по кнопкам должен работать)
-  if (menu.open && e.code !== 'KeyM' && e.code !== 'Escape') return;
   if ((e.code === 'Space' || e.code === 'KeyE') && !e.repeat) {
     setEngine(!motor.on);      // пробел/E — пуск и остановка двигателя
     e.preventDefault();
@@ -4707,12 +4722,13 @@ addEventListener('keydown', e => {
   if (k) { keys[k] = true; e.preventDefault(); }
 });
 addEventListener('keyup', e => {
+  if (yardPickerPending) { clearKeys(); return; }
   const k = KEYMAP[e.code];
   if (k) { keys[k] = false; e.preventDefault(); }
 });
 for (const [id, k] of [['t-up', 'up'], ['t-down', 'down'], ['t-left', 'left'], ['t-right', 'right']]) {
   const el = document.getElementById(id);
-  const on = e => { e.preventDefault(); keys[k] = true; };
+  const on = e => { e.preventDefault(); if (!yardPickerPending) keys[k] = true; };
   const off = e => { e.preventDefault(); keys[k] = false; };
   el.addEventListener('pointerdown', on);
   el.addEventListener('pointerup', off);
@@ -5020,6 +5036,11 @@ function tick(now) {
   requestAnimationFrame(tick);
   let dt = Math.min((now - last) / 1000, 0.1);
   last = now;
+  if (yardPickerPending) {
+    SFX.update();
+    renderFrame();
+    return;
+  }
   sampleBladeMask();               // ДО штампа: режем ли высокую траву (для тембра мотора)
   acc += dt;
   while (acc >= FIXED) { physicsStep(FIXED); acc -= FIXED; }
@@ -5042,13 +5063,15 @@ function startGame() {
   SFX.prime();                                  // контекст + декодирование + фон
   if (startEl && startEl.isConnected) {
     startEl.classList.add('gone');
-    setTimeout(() => startEl.remove(), 600);
+    startEl.inert = true;
   }
   setTimeout(() => setEngine(true), 300);       // пуск со звуком, после жеста
 }
 function enterGame(i) {
   const idx = Number.isFinite(i) ? i : (BOOT.pick ?? YARD_CATALOG[0].id);
   if (idx !== plotIndex) applyPlot(idx);
+  yardPickerPending = false;
+  clearKeys();
   try { localStorage.setItem('lawn.plot', String(plotIndex)); } catch (e) { /* приватный режим */ }
   startGame();
   const boot = document.getElementById('boot');

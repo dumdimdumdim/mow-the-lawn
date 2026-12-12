@@ -43,25 +43,48 @@
   <div class="prog"><i id="bootBar"></i></div>
 </div>
 <div id="start" role="dialog" aria-modal="true" aria-labelledby="startTitle">
-  <div class="card">
-    <div class="t" id="startTitle">Lawnditation</div>
-    <div class="s2">Choose a yard</div>
+  <div class="picker">
+    <h1 id="startTitle">Lawnditation<svg viewBox="0 0 64 48" aria-hidden="true"><path d="M29 46Q22 26 3 21Q19 17 30 30Q27 14 35 3Q41 13 38 29Q49 15 61 19Q46 28 41 45Z" fill="#c6df65" stroke="#173925" stroke-width="4" stroke-linejoin="round"/></svg></h1>
+    <h2>Choose a yard</h2>
     <div class="plots" id="startPlots" role="listbox" aria-label="Choose a yard">
-      <button type="button" class="pcard" data-plot="2" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><path d="M3 32h42" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/> <rect x="4" y="27" width="40" height="5" fill="#8fbf3a" stroke="none"/> <path d="M14 27V17h20v10z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M11 18l13-9 13 9z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M22 27v-6h4v6" fill="#7a5a3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M3 32h42" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg></span><span class="n"></span><span class="m"></span></button>
-      <button type="button" class="pcard" data-plot="1" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><rect x="3" y="27" width="42" height="5" fill="#8fbf3a"/> <path d="M8 27V15h20v12z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M5 16l13-9 13 9z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M28 27v-8h12v8z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M27 20l7-4 7 4z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M31 27v-5h6v5" fill="#d9d3c4" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M16 27v-6h4v6" fill="#7a5a3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M3 32h42" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg></span><span class="n"></span><span class="m"></span></button>
-      <button type="button" class="pcard" data-plot="0" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><rect x="2" y="27" width="44" height="5" fill="#8fbf3a"/> <circle cx="8" cy="17" r="5.5" fill="#4f8a2c" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M8 23v4" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M14 27V14h22v13z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M11 15l14-9 14 9z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M36 27v-9h9v9z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M35 19l5.5-4 5.5 4z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M23 27v-6h4v6" fill="#7a5a3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M17 18h4v3h-4zM29 18h4v3h-4z" fill="#cfe3ea" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M2 32h44" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg></span><span class="n"></span><span class="m"></span></button>
-      <button type="button" class="pcard" data-plot="3" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><rect x="3" y="7" width="42" height="24" rx="1.5" fill="#8fbf3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M24 7v24" stroke="#fff" stroke-width="1.6"/><circle cx="24" cy="19" r="4.5" fill="none" stroke="#fff" stroke-width="1.6"/> <path d="M3 13h6v12H3M45 13h-6v12h6" fill="none" stroke="#fff" stroke-width="1.6"/> <rect x="3" y="7" width="42" height="24" rx="1.5" fill="none" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg></span><span class="n"></span><span class="m"></span></button>
+      <button type="button" class="pcard" data-plot="2" role="option">
+        <img alt="" width="200" height="120">
+        <span class="n"></span><span class="m"></span>
+        <span class="progress"><span class="track"><span class="fill"></span></span><span class="pct"></span></span>
+      </button>
+      <button type="button" class="pcard" data-plot="1" role="option">
+        <img alt="" width="200" height="120">
+        <span class="n"></span><span class="m"></span>
+        <span class="progress"><span class="track"><span class="fill"></span></span><span class="pct"></span></span>
+      </button>
+      <button type="button" class="pcard" data-plot="0" role="option">
+        <img alt="" width="200" height="120">
+        <span class="n"></span><span class="m"></span>
+        <span class="progress"><span class="track"><span class="fill"></span></span><span class="pct"></span></span>
+      </button>
+      <button type="button" class="pcard" data-plot="3" role="option">
+        <img alt="" width="200" height="120">
+        <span class="n"></span><span class="m"></span>
+        <span class="progress"><span class="track"><span class="fill"></span></span><span class="pct"></span></span>
+      </button>
     </div>
-    <div class="k">Enter to start</div>
+    <div class="k"><kbd>←</kbd> <kbd>→</kbd> Choose <kbd>Enter</kbd> Start</div>
   </div>
 </div>
 <div id="done" inert role="dialog" aria-modal="true" aria-labelledby="doneTitle">
   <div class="card">
-    <div class="t" id="doneTitle">All mowed</div>
-    <div class="s" id="doneSub"></div>
-    <button type="button" class="primary" data-act="keep">Keep walking</button>
-    <button type="button" data-act="next">Next yard</button>
-    <button type="button" data-act="again">Mow again</button>
+    <div class="finish-art">
+      <img id="doneArt" alt="" width="200" height="120">
+    </div>
+    <div class="finish-copy">
+      <h2 id="doneTitle">All mowed</h2>
+      <div id="doneName"></div>
+      <button type="button" class="primary" data-act="keep">Keep walking</button>
+      <div class="finish-actions">
+        <button type="button" data-act="again">Mow again</button>
+        <button type="button" data-act="next">Next yard →</button>
+      </div>
+    </div>
   </div>
 </div>
 <div id="hud-left">
@@ -89,7 +112,7 @@
         <div class="titles">
           <div class="eyebrow hd" id="menuEyebrow">Paused</div>
           <div class="title" id="menuTitle">Yard</div>
-          <div class="sub"><span class="pp">Paused · </span><span id="menuPct">0% mowed</span><span id="menuAway" class="hidden"></span></div>
+          <div class="sub"><progress id="menuMeter" aria-label="Mowed" value="0" max="1"></progress><span class="pp">Paused · </span><span id="menuPct">0% mowed</span><span id="menuAway" class="hidden"></span></div>
         </div>
         <button type="button" class="x" data-act="close" aria-label="Close menu">
           <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 4l10 10M14 4L4 14" stroke="#101407" stroke-width="2.4" stroke-linecap="round"/></svg>
@@ -97,7 +120,7 @@
       </header>
       <button type="button" class="primary primary-desktop" data-act="back">Keep mowing <span class="key">M</span></button>
       <section class="yards">
-        <div class="eyebrow">Yards</div>
+        <div class="yard-heading"><div class="eyebrow">Yards</div><button type="button" id="chooseYard">Main menu ↗</button></div>
         <div class="rows" id="menuPlots"></div>
       </section>
       <p class="note hidden" id="menuNote">Closing this turns you to face the nearest lawn.</p>

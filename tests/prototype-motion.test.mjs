@@ -191,3 +191,16 @@ test('saved yard IDs resolve to the original layouts regardless of display order
     assert.deepEqual(M.checkLayout(), []);
   }
 });
+
+test('pausing mid-stride freezes the mower until play resumes', () => {
+  freshStadium();
+  M.gaitRun(1, { up: true }, 1);
+  const before = M.state;
+  assert.ok(before.speed > 0);
+  M.openMenu();
+  M.gaitRun(1, { up: true, left: true }, 1);
+  assert.deepEqual(M.state, before);
+  M.closeMenu();
+  M.gaitRun(0.2, { up: true }, 1);
+  assert.ok(M.state.distance > before.distance);
+});

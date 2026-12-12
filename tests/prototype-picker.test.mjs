@@ -101,8 +101,8 @@ test('startup cards use catalog labels and invalid remembered picks use catalog 
   const page = makePage('1.5');
   assert.equal(page.context.__BOOT.pick, 2);
   assert.equal(page.byId.get('2').querySelector('.n').textContent, 'Small house');
-  assert.equal(page.byId.get('2').querySelector('.m').textContent, '67 m² · 5 min');
-  assert.equal(page.byId.get('3').querySelector('.m').textContent, '8510 m² · endless');
+  assert.equal(page.byId.get('2').querySelector('.m').textContent, '67 m²');
+  assert.equal(page.byId.get('3').querySelector('.m').textContent, '8510 m²');
   assert.equal(makePage('99').context.__BOOT.pick, 2);
 });
 
@@ -142,4 +142,21 @@ test('Tab stays in the picker and Space enters the focused yard', () => {
   assert.equal(page.key('Space'), true);
   assert.equal(page.start.inert, true);
   assert.equal(page.storage.get('lawn.plot'), '0');
+});
+
+test('returning from pause shows session progress and accepts one new selection', () => {
+  const page = makePage(2);
+  const entered = [];
+  page.context.__MOW = { enterGame: id => entered.push(id) };
+  page.key('Enter');
+  page.context.showYardPicker(2, { 2: 0.427, 1: 0.995, 0: 0.006 });
+  assert.equal(page.start.inert, false);
+  assert.equal(page.start.classList.contains('gone'), false);
+  const pct = id => page.byId.get(id).querySelector('.pct').textContent;
+  assert.deepEqual(['2', '1', '0', '3'].map(pct), ['42%', '100%', '<1%', '0%']);
+  page.key('ArrowRight');
+  page.key('Enter');
+  page.key('Enter');
+  assert.deepEqual(entered, [2, 1]);
+  assert.equal(page.start.inert, true);
 });

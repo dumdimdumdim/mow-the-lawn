@@ -29,20 +29,38 @@
     const card = byId.get(yard.id);
     if (!card) continue;
     document.getElementById('startPlots').appendChild(card);
+    card.querySelector('img').src = `ui/art/${yard.key}.svg`;
     card.querySelector('.n').textContent = yard.name;
-    card.querySelector('.m').textContent = `${yard.area} · ${yard.duration}`;
+    card.querySelector('.m').textContent = yard.area;
   }
   const sync = () => cards.forEach(c => {
     const on = +c.dataset.plot === window.__BOOT.pick;
     c.classList.toggle('sel', on);
     c.setAttribute('aria-selected', String(on));
   });
+  function renderProgress(fractions) {
+    for (const [id, card] of byId) {
+      const fraction = Math.max(0, Math.min(1, fractions[id] || 0));
+      const pct = fraction >= 0.995 ? 100 : Math.floor(fraction * 100);
+      card.querySelector('.pct').textContent = fraction > 0 && !pct ? '<1%' : pct + '%';
+      card.querySelector('.fill').style.width = pct + '%';
+    }
+  }
+  renderProgress({});
   sync();
+  window.showYardPicker = (id, fractions) => {
+    window.__BOOT.pick = id;
+    window.__BOOT.chosen = false;
+    renderProgress(fractions);
+    sync();
+    startEl.inert = false;
+    startEl.classList.remove('gone');
+    byId.get(id).focus();
+  };
   const closeStart = () => {
     if (!startEl || !startEl.isConnected) return;
     startEl.inert = true;
     startEl.classList.add('gone');
-    setTimeout(() => startEl.remove(), 600);
   };
   const enter = () => {
     if (window.__BOOT.chosen) return;
