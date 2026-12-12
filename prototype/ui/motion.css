@@ -1,0 +1,47 @@
+* {box-sizing:border-box}
+:root {--pine:#173925; --paper:#fff6cd; --sun:#ffca38; color:var(--pine); background:#f6edc2;
+  font:650 15px ui-rounded,"SF Pro Rounded",system-ui,sans-serif; accent-color:var(--pine)}
+body {margin:auto; padding:0 clamp(12px,3vw,52px) 18px; max-width:1600px}
+header, nav, .timeline, .controls, .view, .feet, label {display:flex; align-items:center; gap:8px}
+header {justify-content:space-between; padding:20px 0}
+h1 {font-size:clamp(22px,3vw,34px); font-weight:950; letter-spacing:-.04em; margin:0}
+h1 span {font-weight:650; font-size:.65em; letter-spacing:0; margin-left:.45em}
+a {color:inherit; text-underline-offset:4px}
+main {border:2px solid; border-radius:22px; background:var(--paper); overflow:hidden; box-shadow:0 4px var(--pine)}
+nav,.timeline {padding:14px; flex-wrap:wrap}
+button,select,.feet span {font:inherit; color:inherit; background:#fffbe6; padding:9px 13px; border:1.5px solid var(--pine); border-radius:11px}
+button,select,input,label {cursor:pointer}
+button:hover,select:hover {background:#ffe486}
+button[aria-pressed=true],.feet span.planted {background:var(--pine); color:var(--paper)}
+:focus-visible {outline:3px solid #1977b4; outline-offset:2px}
+.stage {position:relative; height:clamp(320px,calc(100dvh - 270px),850px); border-block:2px solid}
+iframe,#status {position:absolute; inset:0; height:100%; width:100%; border:0; pointer-events:none}
+#status:not([hidden]) {display:grid; place-items:center; background:#dee5a8}
+.view,.feet {position:absolute; top:14px}
+.view {right:14px}
+.feet {left:14px}
+.feet span {font-size:13px; min-width:105px; text-align:center}
+.timeline {gap:14px}
+.controls button {font-size:24px; padding:0; width:40px; height:42px}
+#play {background:var(--sun); width:78px; font-size:16px}
+#seek {min-width:100px; flex:1; height:32px}
+#frame {font-variant-numeric:tabular-nums; min-width:80px; text-align:center}
+#loop {width:17px; height:17px}
+@media(max-width:850px) {
+  #seek {order:-2; flex:1 0 68%}
+  #frame {order:-1}
+  .timeline {justify-content:center; gap:8px}
+  .stage {height:clamp(320px,calc(100dvh - 360px),650px)}
+}
+@media(max-width:570px) {
+  header {font-size:13px}
+  h1 span {display:block; margin:0}
+  nav {padding:9px; gap:6px}
+  nav button {flex:auto; padding:8px; font-size:13px}
+  .view {top:8px; right:8px}
+  .feet {top:auto; bottom:8px; left:8px}
+  .feet span,select {font-size:12px; padding:7px; min-width:0}
+  .controls {width:100%; justify-content:center}
+  .timeline {padding:8px}
+  #seek {flex-basis:55%}
+}

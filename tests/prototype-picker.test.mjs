@@ -56,7 +56,7 @@ function makePage(remembered) {
   const listeners = {};
   const timeouts = [];
   const context = {
-    window: {},
+    window: {}, location: { search: "" }, URLSearchParams,
     document: {
       getElementById: id => elements[id] || null,
       querySelectorAll: sel => sel === '#startPlots .pcard' ? cards : [],

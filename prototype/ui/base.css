@@ -148,3 +148,6 @@ canvas { display:block; }
   background:rgba(16,20,7,.18); overflow:hidden; }
 #boot .prog i { display:block; height:100%; width:0%; background:#fcb715;
   border-radius:6px; transition:width .2s linear; }
+
+body.motion-lab > :not(canvas) {display:none !important}
+body.motion-lab > canvas {animation:none !important; transform:none !important; transition:none !important}

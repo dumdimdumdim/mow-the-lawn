@@ -765,7 +765,9 @@ export default [
    "covered": true,
    "railing": false,
    "steps_x": 1.0,
-   "steps_w": 1.6
+   "steps_side": "right",
+   "steps_z": -0.22,
+   "steps_w": 1.04
   },
   "beds": [
    {
@@ -1140,14 +1142,6 @@ export default [
    "net_depth_bottom": 2.0,
    "net_depth_top": 0.8,
    "net_mesh": 0.12
-  },
-  "corner_flags": {
-   "h": 1.5,
-   "flag": [
-    0.45,
-    0.35
-   ],
-   "color": "#fcb715"
   },
   "markings": {
    "source": "FIFA Laws of the Game, Law 1",

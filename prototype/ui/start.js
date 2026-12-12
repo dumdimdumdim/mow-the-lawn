@@ -1,5 +1,9 @@
 /* загрузка: поле с аватаром, реальный прогресс и выбор участка (F12) */
 (() => {
+  if (new URLSearchParams(location.search).has('motionLab')) {
+    document.body.classList.add('motion-lab');
+    return;
+  }
   const boot = document.getElementById('boot');
   const bar = document.getElementById('bootBar');
   const startEl = document.getElementById('start');

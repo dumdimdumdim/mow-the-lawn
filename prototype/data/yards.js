@@ -49,7 +49,6 @@ function fromV2(v, name) {
     stands: (v.stands || []).map(st => ({ ...st })),
     goals: (v.goals || []).map(gl => ({ ...gl })),
     goal_spec: v.goal_spec ? { ...v.goal_spec } : null,
-    corner_flags: v.corner_flags ? { ...v.corner_flags } : null,
     markings: v.markings ? { ...v.markings } : null,
     // поля старого формата: новые участки их не используют
     gravel: [], patio: null, apron: v.apron ? { ...v.apron } : null, gate: null, path: null,

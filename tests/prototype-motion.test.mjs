@@ -41,7 +41,7 @@ registerHooks({
 Object.assign(globalThis, {
   stub, window: globalThis, document: makeElement(), innerWidth: 1280, innerHeight: 720,
   devicePixelRatio: 1, location: { search: '' }, addEventListener: noop,
-  requestAnimationFrame: noop, matchMedia: () => makeElement(),
+  requestAnimationFrame: noop, matchMedia: () => Object.assign(makeElement(), { matches: false }),
   localStorage: { getItem: () => null, setItem: noop },
   fetch: async input => {
     const asset = new URL(input, root);
@@ -203,4 +203,70 @@ test('pausing mid-stride freezes the mower until play resumes', () => {
   M.closeMenu();
   M.gaitRun(0.2, { up: true }, 1);
   assert.ok(M.state.distance > before.distance);
+});
+
+test('reversing a pivot mid-step keeps feet on their own sides and within reach', () => {
+  freshStadium();
+  for (const [first, second] of [['left', 'right'], ['right', 'left']]) {
+    for (const frame of [4, 8, 9, 24, 30, 40, 52, 59, 67]) {
+      M.reset();
+      M.gaitRun(frame / 60, { [first]: true }, 1);
+      const rows = M.gaitRun(1.5, { [second]: true }, 1);
+      assert.ok(maxFootCenterDistance(rows) < 0.63, first + ' at frame ' + frame);
+      for (const r of rows) {
+        const gap = (r.rx - r.lx) * Math.cos(r.h) - (r.rz - r.lz) * Math.sin(r.h);
+        assert.ok(gap > 0.09, 'feet crossed or touched during pivot reversal');
+      }
+    }
+  }
+});
+
+test('forward stride after reversing matches a fresh forward start', () => {
+  freshStadium();
+  const walk = () => M.gaitRun(2, { up: true }, 1).slice(60);
+  M.gaitRun(1.5, {}, 1);
+  const baseline = walk();
+  M.reset();
+  M.gaitRun(1.5, { down: true }, 1);
+  M.gaitRun(1.5, {}, 1);
+  const restarted = walk();
+  for (const [i, row] of restarted.entries()) {
+    for (const foot of ['lx', 'rx']) {
+      const expected = baseline[i][foot] - baseline[i].cx;
+      assert.ok(Math.abs(row[foot] - row.cx - expected) < 0.01);
+    }
+  }
+});
+
+test('fresh turf, recut, paving and engine-off movement produce distinct cutting feedback', () => {
+  freshStadium();
+  const original = stub.getImageData;
+  const move = keys => M.gaitRun(1.4, keys, 1);
+  try {
+    // Use uniform canvas samples here. Overlapping painted lanes require a browser.
+    const surface = value => {
+      stub.getImageData = (x, y, w, h) => ({ data: new Uint8Array(4 * w * h).fill(value) });
+    };
+    surface(0);
+    move({ up: true });
+    assert.equal(M.cutting.fresh, 1);
+    assert.ok(M.cutting.count > 0);
+    surface(255);
+    move({ up: true });
+    assert.deepEqual(M.cutting, { fresh: 0, count: 0 });
+    surface(0);
+    M.reset();
+    move({ down: true });
+    assert.ok(M.cutting.count > 0);
+    M.teleport(58.6, 0, 0);
+    move({ up: true });
+    assert.deepEqual(M.cutting, { fresh: 0, count: 0 });
+    M.reset();
+    globalThis.motionTestMotor.on = false;
+    move({ up: true });
+    assert.deepEqual(M.cutting, { fresh: 0, count: 0 });
+  } finally {
+    stub.getImageData = original;
+    globalThis.motionTestMotor.on = true;
+  }
 });
