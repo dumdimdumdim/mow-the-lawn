@@ -7,8 +7,8 @@ import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'prototype');
 const html = readFileSync(join(root, 'index.html'), 'utf8');
-const bootSource = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
-assert.ok(bootSource, 'inline boot script exists');
+const bootSource = readFileSync(join(root, 'ui/start.js'), 'utf8');
+assert.match(html, /<script src="ui\/start\.js"><\/script>/, 'startup script is loaded as a classic script');
 const catalogSource = readFileSync(join(root, 'data/yard-catalog.js'), 'utf8');
 
 class Element {
@@ -95,6 +95,15 @@ test('picker cycles in catalog order and restores remembered yard', () => {
   assert.equal(page.key('ArrowLeft'), true);
   assert.equal(page.context.__BOOT.pick, 0);
   assert.equal(page.byId.get('0').focused, true);
+});
+
+test('startup cards use catalog labels and invalid remembered picks use catalog default', () => {
+  const page = makePage('1.5');
+  assert.equal(page.context.__BOOT.pick, 2);
+  assert.equal(page.byId.get('2').querySelector('.n').textContent, 'Small house');
+  assert.equal(page.byId.get('2').querySelector('.m').textContent, '67 m² · 5 min');
+  assert.equal(page.byId.get('3').querySelector('.m').textContent, '8510 m² · endless');
+  assert.equal(makePage('99').context.__BOOT.pick, 2);
 });
 
 test('yard click starts and persists before Three loads; Enter cannot start twice', () => {

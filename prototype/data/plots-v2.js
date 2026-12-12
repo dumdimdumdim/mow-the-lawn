@@ -1,7 +1,6 @@
 export default [
  {
   "key": "small",
-  "name": "Small house",
   "kind": "suburb",
   "w": 15.0,
   "d": 25.0,
@@ -327,7 +326,6 @@ export default [
  },
  {
   "key": "medium",
-  "name": "Medium house",
   "kind": "suburb",
   "w": 20.0,
   "d": 26.0,
@@ -662,7 +660,6 @@ export default [
  },
  {
   "key": "big",
-  "name": "Big house",
   "kind": "suburb",
   "w": 32.0,
   "d": 31.5,
@@ -1041,7 +1038,6 @@ export default [
  },
  {
   "key": "stadium",
-  "name": "Stadium",
   "kind": "stadium",
   "w": 145.4,
   "d": 114.0,

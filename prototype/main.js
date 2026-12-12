@@ -3,7 +3,9 @@
 // three.js r170, ортографическая камера почти сверху.
 import * as THREE from 'three';
 import { mergeGeometries } from '../vendor/three/jsm/utils/BufferGeometryUtils.js';
-import PLOTS_V2 from './data/plots-v2.js';
+import { buildYards } from './data/yards.js';
+import { createHUD } from './ui/hud.js';
+import { createMenuUI } from './ui/menu.js';
 
 // отладочные клавиши (1/2/3 — переключение участков) только с ?debug в адресе
 const DEBUG = new URLSearchParams(location.search).has('debug');
@@ -65,62 +67,8 @@ const INNER_FENCE_PLOT = 'small';
 const GATE_ANGLE = 70 * Math.PI / 180;
 
 // ---------- участки ----------
-// Три разных дома с участками. Пропорции — по типовым планировкам дачных
-// участков 4–8 соток: дом отступает от границ на 3 м и от улицы на 4–5 м,
-// въезд — узкая подъездная дорожка 3.2–3.6 м от ворот к гаражу или площадке
-// у дома (не парковка с разметкой), за домом приватный газон.
-// Газоны — «побольше и поменьше» на каждом участке, деревья по краям.
-// D1a: три пригородных участка приходят данными из data/plots-v2.js.
-// fromV2 переводит их в формат, на котором живёт остальной код участка.
-function fromV2(v) {
-  return {
-    key: v.key,
-    name: v.name,
-    kind: v.kind || 'suburb',
-    w: v.w,
-    d: v.d,
-    start: { ...v.start },
-    lines: { ...v.lines },
-    street: { ...v.street },
-    sidewalk: { ...v.sidewalk },
-    verge: { ...v.verge },
-    house: v.house ? { ...v.house } : null,
-    garages: (v.garages || []).map(ga => ({ ...ga })),
-    drive: v.drive ? { ...v.drive } : null,
-    walks: (v.walks || []).map(r => ({ ...r })),
-    lawns: (v.lawns || []).map(r => ({ x: r.x, z: r.z, w: r.w, d: r.d })),
-    beds: (v.beds || []).map(r => ({ ...r })),
-    trees: (v.trees || []).map(t => ({ ...t })),
-    bushes: (v.bushes || []).map(b => ({ ...b })),
-    holes: (v.holes || []).map(h => ({ ...h })),
-    mailbox: v.mailbox ? { ...v.mailbox } : null,
-    porch: v.porch ? { ...v.porch } : null,
-    front_fence: v.front_fence ? { ...v.front_fence } : null,
-    fence: v.fence ? { ...v.fence } : null,
-    menu_zones: (v.menu_zones || []).map(zn => ({ ...zn })),
-    neighbors: (v.neighbors || []).map(nb => ({ ...nb })),
-    // стадион (D2)
-    pitch: v.pitch ? { ...v.pitch } : null,
-    boards: v.boards ? { ...v.boards } : null,
-    stands: (v.stands || []).map(st => ({ ...st })),
-    goals: (v.goals || []).map(gl => ({ ...gl })),
-    goal_spec: v.goal_spec ? { ...v.goal_spec } : null,
-    corner_flags: v.corner_flags ? { ...v.corner_flags } : null,
-    markings: v.markings ? { ...v.markings } : null,
-    // поля старого формата: новые участки их не используют
-    gravel: [], patio: null, apron: v.apron ? { ...v.apron } : null, gate: null, path: null,
-    bbq: null, table: null, bench: null, ghosts: [], ghostTrees: [],
-  };
-}
-const V2 = key => PLOTS_V2.find(p => p.key === key);
-const PLOTS = [
-  fromV2(V2('big')),      // 0 — Big house
-  fromV2(V2('medium')),   // 1 — Medium house
-  fromV2(V2('small')),    // 2 — Small house
-  fromV2(V2('stadium')),   // 3 — стадион настоящего размера (D2)
-];
 const YARD_CATALOG = window.YARD_CATALOG;
-for (const yard of YARD_CATALOG) if (PLOTS[yard.id]) PLOTS[yard.id].name = yard.name;
+const PLOTS = buildYards(YARD_CATALOG);
 let plotIndex = 0;
 let plot = PLOTS[0];
 // величины, зависящие от размера участка (пересчёт в applyPlot)
@@ -4540,38 +4488,18 @@ function buildProgressRegion() {
   }
 }
 buildProgressRegion();
-const progressEl = document.getElementById('menuPct');   // процент живёт в шапке меню
 // ---------- экран «готово» (F12) ----------
-const doneEl = document.getElementById('done');
-const doneSub = document.getElementById('doneSub');
 const YARD_ORDER = YARD_CATALOG.map(y => y.id);
 const NEXT_YARD = Object.fromEntries(YARD_ORDER.map((id, i) => [id, YARD_ORDER[(i + 1) % YARD_ORDER.length]]));
 let doneShown = false;
 let plotStartedAt = performance.now();
-function hideDone() {
-  if (!doneEl) return;
-  doneEl.inert = true;
-  doneEl.classList.remove('show');
-}
+function hideDone() { menuUI.hideDone(); }
 function resetDone() { doneShown = false; plotStartedAt = performance.now(); hideDone(); }
 function showDone() {
-  if (doneShown || !doneEl || menu.open || startPending) return;
+  if (doneShown || !menuUI.hasDone || menu.open || startPending) return;
   doneShown = true;
   const mins = Math.max(1, Math.round((performance.now() - plotStartedAt) / 60000));
-  if (doneSub) doneSub.textContent = `${plot.name} · ${mins} min`;
-  doneEl.inert = false;
-  doneEl.classList.add('show');
-}
-if (doneEl) {
-  doneEl.addEventListener('click', e => {
-    if (e.target === doneEl) { hideDone(); return; }
-    const btn = e.target.closest('button');
-    if (!btn) return;
-    const act = btn.dataset.act;
-    if (act === 'keep') hideDone();
-    else if (act === 'next') { hideDone(); plotSwitch(NEXT_YARD[plotIndex] ?? 0); }
-    else if (act === 'again') { hideDone(); resetDone(); reset(); doneShown = false; }
-  });
+  menuUI.showDone(`${plot.name} · ${mins} min`);
 }
 let lastProgress = '';
 // маска одна на все участки: в прогресс берём прямоугольник текущего газона
@@ -4602,142 +4530,42 @@ function updateProgress(force) {
   else label = String(Math.floor(f * 100));
   const txt = `${label}% mowed`;
   if (force || txt !== lastProgress) {
-    if (progressEl) progressEl.textContent = txt;
+    menuUI.setProgress(txt);
     lastProgress = txt;
   }
   if (label === '100') showDone();
 }
 
 // ---------- меню (F7) ----------
-const menuEl = document.getElementById('menu');
-const menuPlots = document.getElementById('menuPlots');
-const menuEyebrow = document.getElementById('menuEyebrow');
-const menuTitle = document.getElementById('menuTitle');
-const menuPctEl = document.getElementById('menuPct');
-const menuAwayEl = document.getElementById('menuAway');
-const menuNote = document.getElementById('menuNote');
-const menuSound = document.getElementById('menuSound');
-const restartBtn = document.querySelector('#menu [data-act="reset"]');
-const primaryBtns = [...document.querySelectorAll('#menu [data-act="back"]')];
-const phoneQuery = matchMedia('(max-width: 720px)');
-
-const YARD_META = new Map(YARD_CATALOG.map(y => [y.id, y.menu]));
-let menuSel = -1;          // раскрытая строка (−1 — нет)
-let restartTimer = 0;
-
-for (const i of YARD_ORDER) {
-  const P = PLOTS[i];
-  const row = document.createElement('div');
-  row.className = 'row';
-  row.dataset.plot = String(i);
-  const pick = document.createElement('button');
-  pick.type = 'button';
-  pick.className = 'pick';
-  pick.dataset.act = 'pick';
-  const img = document.createElement('img');
-  img.className = 'thumb';
-  img.src = `assets/thumbs/p${i}.png`;
-  img.alt = '';
-  img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
-  const text = document.createElement('span');
-  text.className = 'rowtext';
-  const name = document.createElement('span');
-  name.className = 'rname';
-  name.textContent = P.name;
-  const meta = document.createElement('span');
-  meta.className = 'rmeta';
-  meta.textContent = YARD_META.get(i) || '';
-  text.append(name, meta);
-  const tag = document.createElement('span');
-  tag.className = 'tag';
-  pick.append(img, text, tag);
-  const go = document.createElement('div');
-  go.className = 'go';
-  const goBtn = document.createElement('button');
-  goBtn.type = 'button';
-  goBtn.className = 'gobtn';
-  goBtn.dataset.act = 'go';
-  goBtn.textContent = `Go to ${P.name} →`;
-  go.append(goBtn);
-  row.append(pick, go);
-  menuPlots.appendChild(row);
-}
-
-function cancelRestartConfirm() {
-  if (restartTimer) { clearTimeout(restartTimer); restartTimer = 0; }
-  restartBtn.textContent = `Restart ${plot.name}`;
-  restartBtn.classList.remove('confirm');
-}
-
-function refreshMenu() {
-  const away = menu.reason === 'away';
-  // шапка
-  menuEyebrow.textContent = away ? 'Off the lawn' : 'Paused';
-  menuTitle.textContent = away ? 'You stepped off the lawn' : plot.name;
-  menuPctEl.classList.toggle('hidden', away);
-  const pp = menuPctEl.parentElement.querySelector('.pp');
-  if (pp) pp.classList.toggle('hidden', away);
-  menuAwayEl.classList.toggle('hidden', !away);
-  if (away) menuAwayEl.textContent = `Head back to ${plot.name}, or pick another yard.`;
-  menuNote.classList.toggle('hidden', !away);
-  menuSound.classList.toggle('hidden', away);
-  // главная кнопка
-  for (const btn of primaryBtns) {
-    if (away) {
-      btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M15 10H5M9 5l-5 5 5 5" fill="none" stroke="#101407" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg> Back to the lawn';
-    } else {
-      btn.innerHTML = btn.classList.contains('primary-desktop') ? 'Keep mowing <span class="key">M</span>' : 'Keep mowing';
-    }
+const menuUI = createMenuUI({
+  yards: YARD_CATALOG,
+  getState: () => ({ menu, plot, plotIndex, progressFor: id => savedMasks.get(id)?.pct ?? 0 }),
+  actions: {
+    close: closeMenu,
+    toggle: () => (menu.open ? closeMenu() : openMenu('button')),
+    switchPlot: plotSwitch,
+    resetPlot: () => { savedMasks.delete(plotIndex); reset(); },
+    nextPlot: () => plotSwitch(NEXT_YARD[plotIndex]),
+    again: () => { resetDone(); reset(); doneShown = false; },
+    updateProgress
   }
-  // строки участков
-  for (const row of menuPlots.children) {
-    const i = Number(row.dataset.plot);
-    const here = i === plotIndex;
-    row.classList.toggle('here', here);
-    row.classList.toggle('open', !here && i === menuSel);
-    const tag = row.querySelector('.tag');
-    if (here) {
-      tag.textContent = 'You are here';
-      row.classList.remove('has-pct');
-    } else {
-      const saved = savedMasks.get(i);
-      const pct = saved && isFinite(saved.pct) ? Math.floor(saved.pct * 100) : 0;
-      tag.textContent = pct > 0 ? `${pct}%` : '';
-      row.classList.toggle('has-pct', pct > 0);
-    }
-  }
-  restartBtn.textContent = `Restart ${plot.name}`;
-  restartBtn.classList.remove('confirm');
-  if (restartTimer) { clearTimeout(restartTimer); restartTimer = 0; }
-  updateProgress(true);
-}
-
+});
+function refreshMenu() { menuUI.refresh(); }
 function openMenu(reason = 'button') {
   if (menu.open) return;
   menu.open = true;
   menu.reason = reason;
   keys.up = keys.down = keys.left = keys.right = false;
-  // «ушёл»: сразу раскрыта первая строка, которая не текущая
-  menuSel = reason === 'away' ? (YARD_ORDER.find(i => i !== plotIndex) ?? -1) : -1;
-  refreshMenu();
-  menuEl.classList.remove('hidden');
-  const target = phoneQuery.matches ? primaryBtns[1] : primaryBtns[0];
-  if (target) setTimeout(() => target.focus(), 0);
+  menuUI.opened(reason);
 }
-
 function closeMenu() {
   if (!menu.open) return;
-  cancelRestartConfirm();   // закрыли меню — подтверждение сброшено
   menu.open = false;
-  menuSel = -1;
-  if (menuEl.contains(document.activeElement)) document.activeElement.blur();
-  menuEl.classList.add('hidden');
-  const dist = lawnDistance(state.x, state.z);   // считаем заново: телепорт не обновляет кэш
+  menuUI.closed();
+  const dist = lawnDistance(state.x, state.z);
   offLawnDist = dist;
-  menu.armed = plot.kind === 'suburb' ? false : dist < OFF_LAWN_M;   // снова true — когда вышел из зон
-  // ушёл с газона (зона меню или дальше OFF_LAWN_M) — плавно возвращаем во двор
+  menu.armed = plot.kind === 'suburb' ? false : dist < OFF_LAWN_M;
   if (menuZoneAt(state.x, state.z) || dist > OFF_LAWN_M) { returnToYard(); return; }
-  // закрыл меню у кромки — разворачиваем косилку к ближней кромке газона
   if (dist > 0.6) {
     let bx = 0, bz = 0, bd = 1e9;
     for (const L of LAWNS) {
@@ -4749,56 +4577,6 @@ function closeMenu() {
     if (bd > 0.15) state.heading = Math.atan2(bx - state.x, bz - state.z);
   }
 }
-
-// Tab и Shift+Tab ходят только внутри меню
-menuEl.addEventListener('keydown', e => {
-  if (e.code !== 'Tab' || !menu.open) return;
-  const items = [...menuEl.querySelectorAll('button:not([disabled]), input:not([disabled])')]
-    .filter(el => el.offsetParent !== null);
-  if (!items.length) return;
-  const first = items[0], last = items[items.length - 1];
-  if (e.shiftKey && (document.activeElement === first || !menuEl.contains(document.activeElement))) {
-    last.focus(); e.preventDefault();
-  } else if (!e.shiftKey && (document.activeElement === last || !menuEl.contains(document.activeElement))) {
-    first.focus(); e.preventDefault();
-  }
-});
-
-menuEl.addEventListener('click', e => {
-  if (e.target === menuEl || e.target.classList.contains('backdrop')) { closeMenu(); return; }
-  const btn = e.target.closest('button');
-  if (!btn) return;
-  const act = btn.dataset.act;
-  if (act === 'close' || act === 'back') { closeMenu(); return; }
-  if (act === 'pick') {
-    const i = Number(btn.closest('.row').dataset.plot);
-    if (i === plotIndex) return;
-    menuSel = menuSel === i ? -1 : i;
-    refreshMenu();
-    return;
-  }
-  if (act === 'go') {
-    const i = Number(btn.closest('.row').dataset.plot);
-    if (i !== plotIndex) plotSwitch(i);
-    return;
-  }
-  if (act === 'reset') {
-    if (!restartTimer) {
-      // первый клик: кнопка просит подтверждения и ждёт 3 секунды
-      restartBtn.textContent = phoneQuery.matches ? 'Tap again to clear' : `Tap again to clear ${plot.name}`;
-      restartBtn.classList.add('confirm');
-      restartTimer = setTimeout(cancelRestartConfirm, 3000);
-    } else {
-      // второй клик: чистим текущий участок (участок при этом не пересобираем)
-      cancelRestartConfirm();
-      savedMasks.delete(plotIndex);
-      reset();
-      refreshMenu();
-    }
-  }
-});
-
-document.getElementById('menuBtn').addEventListener('click', () => (menu.open ? closeMenu() : openMenu('button')));
 
 // переходы (F9b): затемнение до кремового → смена → проявление
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -4861,7 +4639,6 @@ function returnToYard() {
 
 function applyPlot(index) {
   if (plotApplied) saveMask(plotIndex);   // скошенное старого участка — в хранилище
-  menuSel = -1;
   plotIndex = Math.max(0, Math.min(PLOTS.length - 1, index | 0));
   if (PLOTS[plotIndex] !== plot) {
     plot = PLOTS[plotIndex];
@@ -4945,13 +4722,6 @@ for (const [id, k] of [['t-up', 'up'], ['t-down', 'down'], ['t-left', 'left'], [
 // меню: кнопка в HUD и клавиши M / Esc (обработчик ниже, клавиатура — в keydown)
 
 // ---------- двигатель: кнопка, пуск/остановка, звук ----------
-const engineEl = document.getElementById('engine');
-const engineLabel = engineEl.querySelector('.label');
-function updateEngineUI() {
-  engineEl.classList.toggle('off', !motor.on);
-  engineEl.setAttribute('aria-pressed', String(motor.on));
-  engineLabel.textContent = motor.on ? (motor.crank > 0 ? 'Engine: starting…' : 'Engine: on') : 'Engine: off';
-}
 let lastToggleAt = -1e9;
 function setEngine(on) {
   on = !!on;
@@ -5209,44 +4979,9 @@ const SFX = (() => {
 })();
 
 SFX.preload();                     // к нажатию Start звуки уже раскодированы
-engineEl.addEventListener('click', () => { setEngine(!motor.on); engineEl.blur(); });
-
-// звук: вкл/выкл рядом с двигателем
-const muteEl = document.getElementById('mute');
-function updateMuteUI() {
-  const m = SFX.isMuted();
-  if (!muteEl) return;
-  muteEl.classList.toggle('muted', m);
-  muteEl.setAttribute('aria-pressed', String(m));
-  muteEl.title = m ? 'Sound: off' : 'Sound: on';
-}
-if (muteEl) {
-  muteEl.addEventListener('click', () => {
-    SFX.setMuted(!SFX.isMuted());
-    updateMuteUI();
-    muteEl.blur();
-  });
-  updateMuteUI();
-}
-
-// ползунки громкости в меню: Motor (motorBus) и Nature (natureBus), значения в localStorage
-const volMotorEl = document.getElementById('volMotor');
-const volNatureEl = document.getElementById('volNature');
-function syncVolUI() {
-  const v = SFX.vols;
-  if (volMotorEl) { volMotorEl.value = String(Math.round(v.motor * 100)); }
-  if (volNatureEl) { volNatureEl.value = String(Math.round(v.nature * 100)); }
-  const ml = document.getElementById('volMotorVal'), nl = document.getElementById('volNatureVal');
-  if (ml) ml.textContent = String(Math.round(v.motor * 100));
-  if (nl) nl.textContent = String(Math.round(v.nature * 100));
-}
-if (volMotorEl) {
-  volMotorEl.addEventListener('input', () => { SFX.setMotorVol(volMotorEl.value / 100); syncVolUI(); });
-}
-if (volNatureEl) {
-  volNatureEl.addEventListener('input', () => { SFX.setNatureVol(volNatureEl.value / 100); syncVolUI(); });
-}
-syncVolUI();
+const { updateEngineUI, updateMuteUI } = createHUD({
+  motor, toggleEngine: () => setEngine(!motor.on), sound: SFX,
+});
 
 // вкладка скрыта — звук на паузу, вернулись — обратно
 document.addEventListener('visibilitychange', () => {
@@ -5299,7 +5034,7 @@ function tick(now) {
 // Карточки участков и загрузочный слой живут в index.html (видны до загрузки модуля);
 // модуль читает выбор из window.__BOOT и входит в игру через enterGame(i).
 const startEl = document.getElementById('start');
-const BOOT = window.__BOOT || { pick: 2, chosen: false };
+const BOOT = window.__BOOT || { pick: YARD_CATALOG[0].id, chosen: false };
 let startPending = !!startEl;
 function startGame() {
   if (!startPending) return;
@@ -5312,7 +5047,7 @@ function startGame() {
   setTimeout(() => setEngine(true), 300);       // пуск со звуком, после жеста
 }
 function enterGame(i) {
-  const idx = Number.isFinite(i) ? i : (BOOT.pick ?? 2);
+  const idx = Number.isFinite(i) ? i : (BOOT.pick ?? YARD_CATALOG[0].id);
   if (idx !== plotIndex) applyPlot(idx);
   try { localStorage.setItem('lawn.plot', String(plotIndex)); } catch (e) { /* приватный режим */ }
   startGame();
@@ -5324,7 +5059,7 @@ if (startEl) {
   motor.on = false;
   motor.crank = 1;
 }
-applyPlot(Object.prototype.hasOwnProperty.call(BOOT, 'pick') ? BOOT.pick : 2);
+applyPlot(Object.prototype.hasOwnProperty.call(BOOT, 'pick') ? BOOT.pick : YARD_CATALOG[0].id);
 if (startEl) updateEngineUI();
 // участок выбрали, пока грузился модуль — входим сразу
 if (BOOT.chosen) enterGame(BOOT.pick);

@@ -180,3 +180,14 @@ test('forward steps alternate evenly without dragging one foot', () => {
   const intervals = lifts.slice(1).map((frame, i) => frame - lifts[i]);
   assert.ok(Math.max(...intervals) - Math.min(...intervals) <= 1);
 });
+
+test('saved yard IDs resolve to the original layouts regardless of display order', () => {
+  const keys = ['big', 'medium', 'small', 'stadium'];
+  assert.deepEqual(M.plots.map(plot => plot.key), keys);
+  for (const yard of window.YARD_CATALOG) {
+    M.setPlot(yard.id);
+    assert.equal(M.plot.name, yard.name);
+    assert.equal(M.plots[M.plot.index].key, yard.key);
+    assert.deepEqual(M.checkLayout(), []);
+  }
+});
