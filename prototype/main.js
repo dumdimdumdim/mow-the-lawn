@@ -119,6 +119,8 @@ const PLOTS = [
   fromV2(V2('small')),    // 2 — Small house
   fromV2(V2('stadium')),   // 3 — стадион настоящего размера (D2)
 ];
+const YARD_CATALOG = window.YARD_CATALOG;
+for (const yard of YARD_CATALOG) if (PLOTS[yard.id]) PLOTS[yard.id].name = yard.name;
 let plotIndex = 0;
 let plot = PLOTS[0];
 // величины, зависящие от размера участка (пересчёт в applyPlot)
@@ -1110,13 +1112,13 @@ function ensureArmReach() {
     if (D - reach > over) { over = D - reach; _rd.subVectors(_rg, _rs).normalize(); }
   }
   if (over > 0) {
-    const c = Math.cos(state.heading), s = Math.sin(state.heading), k = over + 0.005;
+    const c = Math.cos(state.heading), s = Math.sin(state.heading), k = over;
     charGroup.position.x += (_rd.x * c - _rd.z * s) * k;
     charGroup.position.y += _rd.y * k;
     charGroup.position.z += (_rd.x * s + _rd.z * c) * k;
     charGroup.updateMatrixWorld(true);
-    solveLegIK(legL, -1, gait.feet[0]);
-    solveLegIK(legR, 1, gait.feet[1]);
+    solveLegIK(legL, -1, gait.feet[0].visual);
+    solveLegIK(legR, 1, gait.feet[1].visual);
   }
 }
 
@@ -1186,6 +1188,12 @@ const gait = {
 };
 
 function reinitGait() {
+  // Снимок перехода и приставной шаг содержат мировые координаты старого участка.
+  updatePose(0);
+  resetClip();
+  shuffle.idx = -1;
+  gait.lastDist = state.distance;
+  gait.side = 0; gait.dv = 0; gait.twist = 0;
   const [cx, cz] = charWorldXZ();
   gait.phase = 0; gait.steps = 0; gait.L = 0.5;
   gait.settle = 1; gait.settled = true; gait.charSpeed = 0; gait.yawRate = 0;
@@ -1201,6 +1209,12 @@ function reinitGait() {
     f.from.copy(f.sole); f.fromYaw = f.yaw;
   }
   gait.inited = true;
+  gait.visualBob = 0; gait.visualHip = null;
+  for (const f of gait.feet) {
+    f.lift = null;
+    f.mid = f.sole.clone();
+    f.visual = { sole: f.sole.clone(), yaw: f.yaw };
+  }
 }
 // сброс/телепорт: стопы не должны тянуться из старых мировых точек
 function gaitGuard() {
@@ -1224,6 +1238,10 @@ const CLIP = { data: null, gen: null, old: null, snap: null, blend: 1, bob: 0 };
 fetch(new URL('assets/motion/clips.json', import.meta.url))
   .then(r => r.json()).then(j => { CLIP.data = j.clips; })
   .catch(() => { CLIP.data = null; });
+
+function resetClip() {
+  CLIP.gen = null; CLIP.old = null; CLIP.snap = null; CLIP.blend = 1; CLIP.bob = 0;
+}
 
 function clipSample(clip, t) {
   const fr = clip.frames, dur = clip.dur;
@@ -1293,14 +1311,18 @@ function clipGait(dt, v, yawRate) {
   const oldSmp = CLIP.old ? clipSample(CLIP.old.clip, CLIP.old.t) : null;
   const target = (sm, gg, i) => {
     const ft = sm.feet[i];
+    // В начале переноса левая пятка в клипе уже выше правой.
+    // Отсчитываем шаг от фазы, чтобы обе ноги отрывались через полцикла.
+    const phase = (gg.t / gg.clip.dur + (i === 0 ? 0.5 : 0)) % 1;
+    const forward = gg.name === 'walk_fwd_loop';
+    const swing = forward ? phase < 0.44 : ft.sole > 0.05;
+    const clearance = forward && swing ? 0.21 * Math.sin(Math.PI * phase / 0.44) : 0;
     const [hx, hz] = hipWorldXZ(i === 0 ? -1 : 1);
     // + CLIP_FWD: в клипе стопы в среднем на ~9 см позади таза — фигура будто
     // упирается и «волочит» ноги; центрируем шаг под тазом
     const bx = ft.bx * gg.kL + (i === 0 ? -1 : 1) * wide, bz = ft.bz * gg.kL + (gg.name === 'walk_fwd_loop' ? CLIP_FWD : 0);
     return { x: hx + ca * bx + sa * bz, z: hz - sa * bx + ca * bz,
-             y: Math.max(0, ft.sole * gg.kY), yaw: waYaw + ft.yawRel, swing: ft.sole > 0.05 };
-    // порог 0.05: в клипе опорная стопа к концу стойки отрывает пятку (sole до
-    // ~0.03) — ниже порога это всё ещё опора, иначе world-lock срывается
+             y: Math.max(clearance, ft.sole) * gg.kY, yaw: waYaw + ft.yawRel, swing };
   };
   for (let i = 0; i < 2; i++) {
     const f = gait.feet[i];
@@ -1318,7 +1340,24 @@ function clipGait(dt, v, yawRate) {
       // (шаг-пивот на носке), иначе носок отстаёт от тела на угол дуги за шаг
       if (gait.pivotOn) f.yaw = waYaw;
     } else {
-      if (wasStance && t1.swing) gait.steps++;  // отрыв = новый полушаг
+      // Начинаем перенос с фактической точки опоры. Клип за время
+      // фиксации стопы успевает разойтись с ней, особенно на дуге.
+      if (wasStance && t1.swing) {
+        gait.steps++;
+        f.lift = { x: f.sole.x - t1.x, y: f.sole.y - t1.y, z: f.sole.z - t1.z,
+          yaw: normAngle(f.yaw - t1.yaw), elapsed: 0 };
+      }
+      if (!t1.swing || e < 1) f.lift = null;
+      if (f.lift) {
+        const lift = f.lift;
+        lift.elapsed += dt;
+        const weight = 1 - smooth01(Math.min(1, lift.elapsed / 0.12));
+        t1.x += lift.x * weight;
+        t1.y = Math.max(0, t1.y + lift.y * weight);
+        t1.z += lift.z * weight;
+        t1.yaw += lift.yaw * weight;
+        if (!weight) f.lift = null;
+      }
       f.sole.set(t1.x, t1.y, t1.z);
       f.yaw = t1.yaw;
       f.mode = t1.swing ? 'swing' : 'stance';
@@ -1342,7 +1381,7 @@ function pivotShuffle(dt) {
   // направление движения фигуры по дуге (вдоль линии таза), со знаком поворота
   const ex = -Math.cos(h) * sg, ez = Math.sin(h) * sg;
   const [cx, cz] = charWorldXZ();
-  if (CLIP.gen) { CLIP.gen = null; CLIP.old = null; CLIP.snap = null; CLIP.blend = 1; CLIP.bob = 0; }
+  if (CLIP.gen) resetClip();
   if (shuffle.idx < 0) {
     const pr = gait.feet.map(f => (f.sole.x - cx) * ex + (f.sole.z - cz) * ez);
     const lead = pr[0] >= pr[1] ? 0 : 1, trail = 1 - lead;
@@ -1366,10 +1405,11 @@ function pivotShuffle(dt) {
       shuffle.t = Math.min(1, shuffle.t + dt / SIDE_T);
       const s = shuffle.t, e = smooth01(s);
       f.sole.lerpVectors(shuffle.from, shuffle.to, e);
-      f.sole.y = 0.06 * Math.sin(Math.PI * s);
+      f.sole.y += 0.06 * Math.sin(Math.PI * s);
       if (s >= 1) { f.sole.y = 0; f.mode = 'stance'; shuffle.idx = -1; gait.steps++; }
     } else {
-      f.sole.y = 0; f.mode = 'stance';
+      f.sole.y = Math.max(0, f.sole.y - dt * 0.8);
+      f.mode = f.sole.y > 0 ? 'swing' : 'stance';
     }
   }
   gait.phase = (gait.phase + dt * Math.PI * 2) % (Math.PI * 2);
@@ -1396,7 +1436,7 @@ function updateGait(dt) {
     if (gait.idleTime >= IDLE_DELAY && !gait.relaxing) {
       gait.relaxing = true; gait.relaxT = 0; gait.settled = false;
       // выход из relax обратно в клип-походку будет через бленд от текущих стоп
-      CLIP.gen = null; CLIP.old = null; CLIP.snap = null; CLIP.blend = 1; CLIP.bob = 0;
+      resetClip();
     }
   } else {
     gait.idleTime = 0;
@@ -1511,12 +1551,16 @@ function solveLegIK(leg, side, f) {
   // а стопу наклоняем — задняя встаёт на носок, передняя на пятку
   let roll = 0;
   const rollMax = LEG_REACH * 0.995, dLen = _id.length();
+  // Плавно включаем перекат до полного разгибания колена.
+  const excess = dLen - rollMax;
+  const band = 0.025;
+  const correction = excess >= band ? excess : Math.max(0, excess + band) ** 2 / (4 * band);
   _rd2.set(0, 0, 0);
-  if (dLen > rollMax) {
-    _rd2.copy(_id).multiplyScalar(rollMax / dLen - 1);   // смещение лодыжки (локально)
+  if (correction > 0) {
+    _rd2.copy(_id).multiplyScalar(-correction / dLen);   // смещение лодыжки (локально)
     _ia.add(_rd2); _id.subVectors(_ia, _ih);
     const rise = Math.max(0, _rd2.y);
-    roll = Math.atan2(rise, FOOT_HALF) * (_id.z < 0 ? 1 : -1);   // + носок вниз
+    roll = Math.atan2(rise, FOOT_HALF) * -Math.tanh(_id.z / 0.06);   // + носок вниз
     roll = THREE.MathUtils.clamp(roll, -0.45, 0.7);
   }
   const d = THREE.MathUtils.clamp(_id.length(), Math.abs(THIGH_L - SHIN_L) + 1e-3, LEG_REACH - 1e-3);
@@ -1615,7 +1659,7 @@ function poseFigure(dt = 0.016) {
   // чтобы idle-поза не приседала
   const reachEff = gait.on ? HIP_REACH : LEG_REACH;
   for (const side of [-1, 1]) {
-    const f = gait.feet[side < 0 ? 0 : 1];
+    const f = gait.feet[side < 0 ? 0 : 1].visual;
     const [hx, hz] = hipWorldXZ(side);
     const dH = Math.hypot(f.sole.x - Math.sin(f.yaw) * ANKLE_OFF - hx,
                           f.sole.z - Math.cos(f.yaw) * ANKLE_OFF - hz);
@@ -1626,7 +1670,10 @@ function poseFigure(dt = 0.016) {
   // (задняя — отрыв пятки, передняя — постановка на пятку, см. solveLegIK),
   // а не «походка на полусогнутых» обеими ногами
   hipH = Math.max(hipH, HIP_BASE - HIP_DROP_MAX);
-  const clipBob = (CLIP.gen && !gait.relaxing) ? CLIP.bob : 0;
+  if (gait.visualHip === null) gait.visualHip = hipH;
+  gait.visualHip += (hipH - gait.visualHip) * (1 - Math.exp(-24 * dt));
+  hipH = gait.visualHip;
+  const clipBob = gait.visualBob;
   // без нижнего порога: таз ровно на hipH (порог 0.45 задирал фигуру и
   // выпрямлял ноги в струну — хорда бедро→стопа превышала LEG_REACH)
   charGroup.position.set(pose.localX, hipH - HIP_Y + clipBob, pose.localZ);
@@ -1637,8 +1684,8 @@ function poseFigure(dt = 0.016) {
   torso.rotation.x = (0.12 + Math.min(gait.charSpeed / MAX_SPEED, 1) * 0.04) * (1 - idle);
   applySecondary(dt);
   mowerRoot.updateMatrixWorld(true);
-  solveLegIK(legL, -1, gait.feet[0]);
-  solveLegIK(legR, 1, gait.feet[1]);
+  solveLegIK(legL, -1, gait.feet[0].visual);
+  solveLegIK(legR, 1, gait.feet[1].visual);
 }
 
 // ---------- состояние и физика ----------
@@ -1671,6 +1718,7 @@ function reset() {
   mowGuide = null; guidePause = 0;
   clearMask();
   prevBlade = null;   // первый срез появится только после первого движения
+  reinitGait();
   syncVisuals(0);
   updateProgress(true);
 }
@@ -1950,6 +1998,15 @@ function physicsStep(dt) {
 
   updatePose(dt);
   updateGait(dt);
+  // Сглаживаем цели IK в мировых координатах на фиксированном такте.
+  // Два прохода смягчают и начало, и конец переноса стопы.
+  const follow = 1 - Math.exp(-54 * dt);
+  for (const f of gait.feet) {
+    f.mid.lerp(f.sole, follow);
+    f.visual.sole.lerp(f.mid, follow);
+    f.visual.yaw += normAngle(f.yaw - f.visual.yaw) * follow;
+  }
+  gait.visualBob += (CLIP.bob - gait.visualBob) * (1 - Math.exp(-22 * dt));
   state.walkPhase = gait.phase;
   state.distance += Math.abs(state.speed) * dt;
 }
@@ -4487,16 +4544,22 @@ const progressEl = document.getElementById('menuPct');   // процент жи�
 // ---------- экран «готово» (F12) ----------
 const doneEl = document.getElementById('done');
 const doneSub = document.getElementById('doneSub');
-const NEXT_YARD = { 2: 1, 1: 0, 0: 3, 3: 2 };           // Small → Medium → Big → Stadium → Small
+const YARD_ORDER = YARD_CATALOG.map(y => y.id);
+const NEXT_YARD = Object.fromEntries(YARD_ORDER.map((id, i) => [id, YARD_ORDER[(i + 1) % YARD_ORDER.length]]));
 let doneShown = false;
 let plotStartedAt = performance.now();
-function hideDone() { if (doneEl) doneEl.classList.remove('show'); }
+function hideDone() {
+  if (!doneEl) return;
+  doneEl.inert = true;
+  doneEl.classList.remove('show');
+}
 function resetDone() { doneShown = false; plotStartedAt = performance.now(); hideDone(); }
 function showDone() {
   if (doneShown || !doneEl || menu.open || startPending) return;
   doneShown = true;
   const mins = Math.max(1, Math.round((performance.now() - plotStartedAt) / 60000));
   if (doneSub) doneSub.textContent = `${plot.name} · ${mins} min`;
+  doneEl.inert = false;
   doneEl.classList.add('show');
 }
 if (doneEl) {
@@ -4558,14 +4621,7 @@ const restartBtn = document.querySelector('#menu [data-act="reset"]');
 const primaryBtns = [...document.querySelectorAll('#menu [data-act="back"]')];
 const phoneQuery = matchMedia('(max-width: 720px)');
 
-// порядок по длине сессии: Small, Medium, Big, Stadium
-const YARD_ORDER = [2, 1, 0, 3];
-const YARD_META = {
-  0: 'Long · about 10 min',
-  1: 'Short · about 5 min',
-  2: 'Quick · about 3 min',
-  3: 'Endless · hours of grass',
-};
+const YARD_META = new Map(YARD_CATALOG.map(y => [y.id, y.menu]));
 let menuSel = -1;          // раскрытая строка (−1 — нет)
 let restartTimer = 0;
 
@@ -4590,7 +4646,7 @@ for (const i of YARD_ORDER) {
   name.textContent = P.name;
   const meta = document.createElement('span');
   meta.className = 'rmeta';
-  meta.textContent = YARD_META[i] || '';
+  meta.textContent = YARD_META.get(i) || '';
   text.append(name, meta);
   const tag = document.createElement('span');
   tag.className = 'tag';
@@ -4848,7 +4904,7 @@ const KEYMAP = {
   ArrowRight: 'right', KeyD: 'right',
 };
 addEventListener('keydown', e => {
-  if (startPending) return;      // стартовый экран сам разбирает клавиши
+  if (startPending || e.defaultPrevented) return;  // стартовый экран сам разбирает клавиши
   if (transitionBusy) return;
   // если фокус остался на кнопке HUD, пробел нажал бы её вместо пуска
   const ae = document.activeElement;

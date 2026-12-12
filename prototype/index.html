@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mow the Lawn — prototype</title>
+<title>Lawnditation</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23fdefb1'/%3E%3Cpath fill='%23467824' d='M8 26Q8 17 3 12Q11 14 13 21Q12 10 18 4L17 21Q21 12 29 10Q23 17 22 26Z'/%3E%3C/svg%3E">
 <style>
   html, body { margin:0; padding:0; height:100%; overflow:hidden; background:#fdefb1;
     font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -192,6 +193,7 @@
   #done button.primary { background:#fcb715; }
   #done button:focus-visible { outline:3px solid #2f8f3f; outline-offset:2px; }
 </style>
+<link rel="stylesheet" href="./menu.css">
 <script type="importmap">
 { "imports": { "three": "../vendor/three/three.module.js" } }
 </script>
@@ -232,15 +234,15 @@
     <div class="t" id="startTitle">Lawnditation</div>
     <div class="s2">Choose a yard</div>
     <div class="plots" id="startPlots" role="listbox" aria-label="Choose a yard">
-      <button type="button" class="pcard" data-plot="2" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><path d="M3 32h42" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/> <rect x="4" y="27" width="40" height="5" fill="#8fbf3a" stroke="none"/> <path d="M14 27V17h20v10z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M11 18l13-9 13 9z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M22 27v-6h4v6" fill="#7a5a3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M3 32h42" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg></span><span class="n">Small house</span><span class="m">67 m² · ~5 min</span></button>
-      <button type="button" class="pcard" data-plot="1" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><rect x="3" y="27" width="42" height="5" fill="#8fbf3a"/> <path d="M8 27V15h20v12z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M5 16l13-9 13 9z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M28 27v-8h12v8z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M27 20l7-4 7 4z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M31 27v-5h6v5" fill="#d9d3c4" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M16 27v-6h4v6" fill="#7a5a3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M3 32h42" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg></span><span class="n">Medium house</span><span class="m">116 m² · ~10 min</span></button>
-      <button type="button" class="pcard" data-plot="0" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><rect x="2" y="27" width="44" height="5" fill="#8fbf3a"/> <circle cx="8" cy="17" r="5.5" fill="#4f8a2c" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M8 23v4" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M14 27V14h22v13z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M11 15l14-9 14 9z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M36 27v-9h9v9z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M35 19l5.5-4 5.5 4z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M23 27v-6h4v6" fill="#7a5a3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M17 18h4v3h-4zM29 18h4v3h-4z" fill="#cfe3ea" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M2 32h44" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg></span><span class="n">Big house</span><span class="m">270 m² · ~20 min</span></button>
-      <button type="button" class="pcard" data-plot="3" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><rect x="3" y="7" width="42" height="24" rx="1.5" fill="#8fbf3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M24 7v24" stroke="#fff" stroke-width="1.6"/><circle cx="24" cy="19" r="4.5" fill="none" stroke="#fff" stroke-width="1.6"/> <path d="M3 13h6v12H3M45 13h-6v12h6" fill="none" stroke="#fff" stroke-width="1.6"/> <rect x="3" y="7" width="42" height="24" rx="1.5" fill="none" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg></span><span class="n">Stadium</span><span class="m">8510 m² · endless</span></button>
+      <button type="button" class="pcard" data-plot="2" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><path d="M3 32h42" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/> <rect x="4" y="27" width="40" height="5" fill="#8fbf3a" stroke="none"/> <path d="M14 27V17h20v10z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M11 18l13-9 13 9z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M22 27v-6h4v6" fill="#7a5a3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M3 32h42" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg></span><span class="n"></span><span class="m"></span></button>
+      <button type="button" class="pcard" data-plot="1" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><rect x="3" y="27" width="42" height="5" fill="#8fbf3a"/> <path d="M8 27V15h20v12z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M5 16l13-9 13 9z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M28 27v-8h12v8z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M27 20l7-4 7 4z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M31 27v-5h6v5" fill="#d9d3c4" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M16 27v-6h4v6" fill="#7a5a3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M3 32h42" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg></span><span class="n"></span><span class="m"></span></button>
+      <button type="button" class="pcard" data-plot="0" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><rect x="2" y="27" width="44" height="5" fill="#8fbf3a"/> <circle cx="8" cy="17" r="5.5" fill="#4f8a2c" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M8 23v4" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M14 27V14h22v13z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M11 15l14-9 14 9z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M36 27v-9h9v9z" fill="#f3e2b0" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M35 19l5.5-4 5.5 4z" fill="#c8502f" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M23 27v-6h4v6" fill="#7a5a3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M17 18h4v3h-4zM29 18h4v3h-4z" fill="#cfe3ea" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M2 32h44" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg></span><span class="n"></span><span class="m"></span></button>
+      <button type="button" class="pcard" data-plot="3" role="option"><span class="ic"><svg viewBox="0 0 48 36" aria-hidden="true"><rect x="3" y="7" width="42" height="24" rx="1.5" fill="#8fbf3a" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/> <path d="M24 7v24" stroke="#fff" stroke-width="1.6"/><circle cx="24" cy="19" r="4.5" fill="none" stroke="#fff" stroke-width="1.6"/> <path d="M3 13h6v12H3M45 13h-6v12h6" fill="none" stroke="#fff" stroke-width="1.6"/> <rect x="3" y="7" width="42" height="24" rx="1.5" fill="none" stroke="#101407" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg></span><span class="n"></span><span class="m"></span></button>
     </div>
     <div class="k">Enter to start</div>
   </div>
 </div>
-<div id="done" role="dialog" aria-modal="true" aria-labelledby="doneTitle">
+<div id="done" inert role="dialog" aria-modal="true" aria-labelledby="doneTitle">
   <div class="card">
     <div class="t" id="doneTitle">All mowed</div>
     <div class="s" id="doneSub">Small house · 5 min</div>
@@ -304,12 +306,14 @@
     </div>
   </aside>
 </div>
+<script src="data/yard-catalog.js"></script>
 <script>
 /* загрузка: поле с аватаром, реальный прогресс и выбор участка (F12) */
 (() => {
   const boot = document.getElementById('boot');
   const bar = document.getElementById('bootBar');
   const startEl = document.getElementById('start');
+  const YARDS = window.YARD_CATALOG;
   const RES = ['../vendor/three/three.module.js', 'data/plots-v2.js', 'assets/sounds/game/sounds.json',
                'assets/sounds/game/motor_idle.ogg', 'assets/sounds/game/birds.ogg',
                'assets/sounds/game/suburb.ogg', 'assets/sounds/game/start.ogg'];
@@ -328,6 +332,14 @@
       .then(() => { done++; paint(); });
   }
   const cards = [...document.querySelectorAll('#startPlots .pcard')];
+  const byId = new Map(cards.map(c => [+c.dataset.plot, c]));
+  for (const yard of YARDS) {
+    const card = byId.get(yard.id);
+    if (!card) continue;
+    document.getElementById('startPlots').appendChild(card);
+    card.querySelector('.n').textContent = yard.name;
+    card.querySelector('.m').textContent = `${yard.area} · ${yard.duration}`;
+  }
   const sync = () => cards.forEach(c => {
     const on = +c.dataset.plot === window.__BOOT.pick;
     c.classList.toggle('sel', on);
@@ -336,6 +348,7 @@
   sync();
   const closeStart = () => {
     if (!startEl || !startEl.isConnected) return;
+    startEl.inert = true;
     startEl.classList.add('gone');
     setTimeout(() => startEl.remove(), 600);
   };
@@ -346,22 +359,32 @@
     closeStart();
     if (window.__MOW && window.__MOW.enterGame) window.__MOW.enterGame(window.__BOOT.pick);
   };
+  for (const c of cards) c.addEventListener('focus', () => { window.__BOOT.pick = +c.dataset.plot; sync(); });
   for (const c of cards) c.addEventListener('click', () => { window.__BOOT.pick = +c.dataset.plot; sync(); enter(); });
   addEventListener('keydown', e => {
-    if (window.__BOOT.chosen && !document.getElementById('start')) return;
+    if (window.__BOOT.chosen) return;
     const k = e.code;
     if (!document.getElementById('start')) return;
+    if (k === 'Tab') {
+      e.preventDefault();
+      const order = YARDS.map(y => y.id);
+      const at = order.indexOf(window.__BOOT.pick);
+      const next = document.activeElement === byId.get(window.__BOOT.pick)
+        ? (at + (e.shiftKey ? -1 : 1) + order.length) % order.length : at;
+      byId.get(order[next]).focus();
+      return;
+    }
     if (k === 'Enter' || k === 'Space' || k === 'NumpadEnter') { e.preventDefault(); enter(); return; }
     if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'ArrowRight' || k === 'ArrowDown') {
       e.preventDefault();
-      const order = [2, 1, 0, 3];
+      const order = YARDS.map(y => y.id);
       const at = order.indexOf(window.__BOOT.pick);
       const dir = (k === 'ArrowRight' || k === 'ArrowDown') ? 1 : -1;
-      window.__BOOT.pick = order[(at + dir + 4) % 4];
+      window.__BOOT.pick = order[(at + dir + order.length) % order.length];
       sync();
+      byId.get(window.__BOOT.pick).focus();
       return;
     }
-    e.preventDefault();
   }, true);
   const wait = setInterval(() => {
     if (!(window.__READY && window.__MOW)) return;
