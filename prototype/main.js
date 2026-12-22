@@ -7,6 +7,7 @@ import { buildYards } from './data/yards.js';
 import { createCuttings } from './cuttings.js';
 import { createHUD } from './ui/hud.js';
 import { createMenuUI } from './ui/menu.js';
+import { createMowStore, layoutKey } from './mow-store.js';
 
 // отладочные клавиши (1/2/3 — переключение участков) только с ?debug в адресе
 const DEBUG = new URLSearchParams(location.search).has('debug');
@@ -387,6 +388,7 @@ let maskDirty = null;            // [x0, y0, x1, y1] в пикселях canvas
 let maskFull = true;             // ждёт полной заливки (three сделает её сам по needsUpdate)
 function maskFullUpload() { maskFull = true; maskDirty = null; maskTex.needsUpdate = true; }
 function markMaskDirty(x0, y0, x1, y1) {
+  mowStore?.touch(x0, y0, x1, y1);
   if (!maskDirty) maskDirty = [x0, y0, x1, y1];
   else {
     maskDirty[0] = Math.min(maskDirty[0], x0); maskDirty[1] = Math.min(maskDirty[1], y0);
@@ -542,6 +544,8 @@ function stampBlade(x0, z0, x1, z1) {
 // только прямоугольник вокруг его газонов и возвращаем обратно.
 const savedMasks = new Map();   // plotIndex → { canvas, x, y }
 let plotApplied = false;        // первый applyPlot при загрузке страницы сохранять нечего
+let mowStore = null;            // то же между перезагрузками (mow-store.js); в лаборатории выключено
+const yardPct = i => savedMasks.get(i)?.pct ?? mowStore?.pct(i) ?? 0;
 
 function saveMask(i) {
   // маска своя у каждого участка — сохраняем её целиком вместе с геометрией
@@ -553,7 +557,7 @@ function saveMask(i) {
 
 function restoreMask(i) {
   const saved = savedMasks.get(i);
-  if (!saved) return;
+  if (!saved) { if (mowStore?.restore()) maskFullUpload(); return; }
   if (saved.ppm === mask.ppm && saved.minX === mask.minX && saved.minZ === mask.minZ) {
     mctx.drawImage(saved.canvas, 0, 0);
   } else {
@@ -1560,6 +1564,7 @@ function stampHere() {
 }
 function reset() {
   savedMasks.delete(plotIndex);
+  mowStore?.clear();
   resetDone();
   state.x = START.x; state.z = START.z; state.heading = START.heading;
   state.speed = 0; state.walkPhase = 0; state.distance = 0;
@@ -4680,7 +4685,7 @@ function updateProgress(force) {
 // ---------- меню (F7) ----------
 const menuUI = createMenuUI({
   yards: YARD_CATALOG,
-  getState: () => ({ menu, plot, plotIndex, progressFor: id => savedMasks.get(id)?.pct ?? 0 }),
+  getState: () => ({ menu, plot, plotIndex, progressFor: yardPct }),
   actions: {
     close: closeMenu,
     toggle: () => (menu.open ? closeMenu() : openMenu('button')),
@@ -4696,6 +4701,7 @@ function openMenu(reason = 'button') {
   if (menu.open || menuUI.doneOpen || yardPickerPending) return;
   menu.open = true;
   menu.reason = reason;
+  mowStore?.flush();
   keys.up = keys.down = keys.left = keys.right = false;
   menuUI.opened(reason);
 }
@@ -4728,7 +4734,7 @@ if (chooseYardBtn) chooseYardBtn.addEventListener('click', () => {
   menu.open = false;
   menuUI.closed();
   yardPickerPending = true;
-  const fractions = Object.fromEntries(YARD_ORDER.map(id => [id, id === plotIndex ? mowedFraction() : savedMasks.get(id)?.pct ?? 0]));
+  const fractions = Object.fromEntries(YARD_ORDER.map(id => [id, id === plotIndex ? mowedFraction() : yardPct(id)]));
   window.showYardPicker(plotIndex, fractions);
 });
 
@@ -4793,7 +4799,7 @@ function returnToYard() {
 }
 
 function applyPlot(index) {
-  if (plotApplied) saveMask(plotIndex);   // скошенное старого участка — в хранилище
+  if (plotApplied) { saveMask(plotIndex); mowStore?.flush(); }   // скошенное старого участка — в хранилище
   plotIndex = Math.max(0, Math.min(PLOTS.length - 1, index | 0));
   if (PLOTS[plotIndex] !== plot) {
     plot = PLOTS[plotIndex];
@@ -4814,7 +4820,9 @@ function applyPlot(index) {
   buildProgressRegion();
   clearMask();
   resetDone();
+  mowStore?.select(plotIndex, mask.W, mask.H);
   restoreMask(plotIndex);   // уже новый участок: возвращаем его скошенное
+  doneShown = mowedFraction() >= 0.995;   // вернулись на готовый участок — карточку не повторяем
   state.x = START.x; state.z = START.z; state.heading = START.heading;
   state.speed = 0; state.distance = 0; state.walkPhase = 0;
   mowGuide = null; guidePause = 0; prevBlade = null;
@@ -4941,12 +4949,14 @@ const SFX = (() => {
   let motorSrc = null, motorGain = null;
   let birdSrc = null, suburbSrc = null;
   let loading = null, startTimer = 0, natureOn = false, startAt = 0;
+  let natureLoaded = false, natureWanted = false;
   let volMotor = 1, volNature = 0.7;
   const VOL_IDLE = 0.80, VOL_DRIVE = 1.00;
   readVols();
 
   // Safari на старых iOS не умеет Vorbis — тогда AAC
   function pickFormat() {
+    if (window.__BOOT?.format) return window.__BOOT.format;   // ui/start.js уже качает этот формат
     try {
       const a = new Audio();
       return a.canPlayType('audio/ogg; codecs="vorbis"') ? 'ogg' : 'm4a';
@@ -4968,7 +4978,7 @@ const SFX = (() => {
     if (!AC) { status.error = 'no AudioContext'; return null; }
     ctx = new AC();
     master = ctx.createGain();
-    master.gain.value = 0.55;
+    master.gain.value = muted ? 0.0001 : 0.55;
     master.connect(ctx.destination);
     motorBus = ctx.createGain();
     motorBus.gain.value = volMotor;
@@ -4982,29 +4992,39 @@ const SFX = (() => {
     status.ctx = ctx.state;
     const fmt = pickFormat();
     status.format = fmt;
-    loading = (async () => {
-      const man = await (await fetch(DIR + 'sounds.json')).json();
-      for (const name of ['motor_idle', 'birds', 'suburb']) {
-        const entry = man[name] && man[name][fmt];
-        if (!entry) continue;
-        const r = await fetch(DIR + name + '.' + fmt);
-        if (!r.ok) throw new Error('нет ' + name + '.' + fmt);
-        loops[name] = { buf: await ctx.decodeAudioData(await r.arrayBuffer()),
-                        loopStart: entry.loop_start, loopEnd: entry.loop_end };
+    // файл из предзагрузки (ui/start.js) или своим запросом
+    const decode = async file => {
+      let data = await window.__BOOT?.files?.[file];
+      if (!data?.byteLength) {
+        const r = await fetch(DIR + file);
+        if (!r.ok) throw new Error('нет ' + file);
+        data = await r.arrayBuffer();
       }
+      return ctx.decodeAudioData(data);
+    };
+    const manifest = fetch(DIR + 'sounds.json').then(r => r.json());
+    const loadLoop = async name => {
+      const entry = (await manifest)[name]?.[fmt];
+      if (!entry) throw new Error('нет ' + name);
+      loops[name] = { buf: await decode(name + '.' + fmt), loopStart: entry.loop_start, loopEnd: entry.loop_end };
+    };
+    // мотор важнее всего: готов он — звук готов; без пуска игра работает
+    loading = Promise.all([
+      loadLoop('motor_idle'),
+      decode('start.' + fmt).then(b => { buf.start = b; }).catch(() => {}),
+    ]).then(() => { status.ready = true; }).catch(e => { status.error = String((e && e.message) || e); });
+    // остановка, потом природа: придёт — проявится сама
+    loading.then(async () => {
       for (const [k, f] of Object.entries(OLD)) {
         try {
           const r = await fetch(f);
           if (r.ok) buf[k] = await ctx.decodeAudioData(await r.arrayBuffer());
-        } catch (e) { /* без пуска/остановки игра всё равно работает */ }
+        } catch (e) { /* без остановки игра всё равно работает */ }
       }
-      try {
-        const r = await fetch(DIR + 'start.' + fmt);     // короткий пуск (F9b)
-        if (r.ok) buf.start = await ctx.decodeAudioData(await r.arrayBuffer());
-      } catch (e) { /* без пуска игра работает */ }
-      status.ready = !!loops.motor_idle;
-      if (!status.ready) throw new Error('нет motor_idle');
-    })().catch(e => { status.error = String((e && e.message) || e); });
+      for (const name of ['birds', 'suburb']) await loadLoop(name).catch(() => {});
+      natureLoaded = true;
+      if (natureWanted) startNature();
+    });
     return ctx;
   }
 
@@ -5046,7 +5066,8 @@ const SFX = (() => {
 
   // фон: птицы 0.55 + пригород 0.35, нарастание 4 с, играет всегда
   function startNature() {
-    if (natureOn || !ctx || !loops.birds) return;
+    natureWanted = true;
+    if (natureOn || !ctx || !natureLoaded) return;
     natureOn = true;
     birdSrc = loopNode('birds', 0.55, natureFade);
     suburbSrc = loopNode('suburb', 0.25, natureFade);
@@ -5091,6 +5112,7 @@ const SFX = (() => {
     playOne('stop', 0.5);
   }
   let muted = false;
+  try { muted = status.muted = localStorage.getItem('lawn.muted') === '1'; } catch (e) { /* приватный режим */ }
   const isLive = () => !!ctx && status.ready && ctx.state === 'running';
 
   return {
@@ -5099,6 +5121,7 @@ const SFX = (() => {
     setMuted(m) {
       muted = !!m;
       status.muted = muted;
+      try { localStorage.setItem('lawn.muted', muted ? '1' : '0'); } catch (e) { /* приватный режим */ }
       if (master) master.gain.value = muted ? 0.0001 : 0.55;
     },
     setMotorVol(v) {
@@ -5254,16 +5277,20 @@ function enterGame(i) {
   yardPickerPending = false;
   clearKeys();
   try { localStorage.setItem('lawn.plot', String(plotIndex)); } catch (e) { /* приватный режим */ }
-  startGame();
-  const boot = document.getElementById('boot');
-  if (boot) { boot.classList.add('gone'); setTimeout(() => boot.remove(), 500); }
+  startGame();                      // загрузочный слой убирает ui/start.js, когда игра пошла ровно
 }
 if (!MOTION_LAB && startEl) {
   // пока карточка на экране — мотор выключен (заглушён), хотя игра рисуется
   motor.on = false;
   motor.crank = 1;
 }
+if (!MOTION_LAB) {
+  mowStore = createMowStore({ ctx: mctx, fraction: mowedFraction,
+    keys: PLOTS.map(p => layoutKey(p.lawns, [MASK_PPM_MAX, MASK_BUDGET, MASK_MARGIN])) });
+  await mowStore.ready;             // не дольше 2 с; без хранилища — сразу
+}
 applyPlot(Object.prototype.hasOwnProperty.call(BOOT, 'pick') ? BOOT.pick : YARD_CATALOG[0].id);
+BOOT.showProgress?.(Object.fromEntries(YARD_ORDER.map(id => [id, yardPct(id)])));   // карточки — по сверенным маскам
 if (MOTION_LAB) labView(labYaw, labZoom, false);
 if (startEl) updateEngineUI();
 // участок выбрали, пока грузился модуль — входим сразу
@@ -5283,6 +5310,7 @@ window.__MOW = {
   get cutting() { return { fresh: freshCut, count: cuttings?.count ?? 0 }; },
   get motor() { return { on: motor.on, crank: +motor.crank.toFixed(3), sound: { ...SFX.status } }; },
   sfx: SFX,
+  mowStore,
   mute: (m) => { SFX.setMuted(m === undefined ? !SFX.isMuted() : m); updateMuteUI(); return SFX.isMuted(); },
   setEngine,
   get plot() { return { index: plotIndex, name: plot.name, w: LAWN_W, d: LAWN_D, count: PLOTS.length,

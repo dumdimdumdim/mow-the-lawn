@@ -136,18 +136,48 @@ canvas { display:block; }
 /* переходы между участками и возврат во двор (F9b) */
 #fade { position:fixed; inset:0; z-index:30; background:#fdefb1; opacity:0; pointer-events:none; }
 
-/* загрузочный слой: поле, аватар и тонкий прогресс (F12) */
-#boot { position:fixed; inset:0; z-index:35; display:flex; flex-direction:column; align-items:center;
-  justify-content:flex-end; gap:14px; padding-bottom:22px; background:#e8e2a8; transition:opacity .45s ease-out; }
+/* загрузочный слой: прогресс — это скошенная полоса за косилкой. --p (0…1) ставит ui/start.js,
+   --u — один пиксель рисунка фигуры; цвета сняты с кадра игры. */
+#boot { --p:0; --u:1.7px; --deck:calc(78 * var(--u)); --back:calc(70 * var(--u));
+  --lane:min(700px, 100vw - 48px - var(--back)); --run:calc(var(--lane) - var(--deck));
+  position:fixed; inset:0; z-index:35; overflow:hidden; background:#91ad2b; transition:opacity .6s ease-in-out; }
 #boot.gone { opacity:0; pointer-events:none; }
-#boot .field { position:absolute; inset:0;
-  background:repeating-linear-gradient(180deg, #d9d24f 0 46px, #cfc744 46px 92px),
-             radial-gradient(120% 80% at 50% 30%, #e6dd72 0 60%, #cdd05e 100%); }
-#boot .hero { position:relative; }
-#boot .prog { position:relative; width:min(280px, 60vw); height:6px; border-radius:6px;
-  background:rgba(16,20,7,.18); overflow:hidden; }
-#boot .prog i { display:block; height:100%; width:0%; background:#fcb715;
-  border-radius:6px; transition:width .2s linear; }
+#boot .lawn { position:absolute; inset:0;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='330'%3E%3Cpath d='M40 60l-2-7m7 7v-9m6 9l2-7M66 74l-2-7m7 7v-9m6 9l2-7M48 88l-2-7m7 7v-9m6 9l2-7M250 190l-2-7m7 7v-9m6 9l2-7M278 178l-2-7m7 7v-9m6 9l2-7M296 202l-2-7m7 7v-9m6 9l2-7M268 214l-2-7m7 7v-9m6 9l2-7M380 40l-2-7m7 7v-9m6 9l2-7M150 262l-2-7m7 7v-9m6 9l2-7M172 250l-2-7m7 7v-9m6 9l2-7M430 290l-2-7m7 7v-9m6 9l2-7M452 276l-2-7m7 7v-9m6 9l2-7' stroke='%237d9923' stroke-width='2.4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E"); }
+#boot .lawn::after { content:""; position:absolute; inset:0; opacity:.1; mix-blend-mode:multiply;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E"); }
+#boot .tree { position:absolute; left:-7vmin; top:-8vmin; width:62vmin; height:auto; }
+#boot .bloom { position:absolute; width:90px; height:60px; }
+#boot .b1 { right:12%; top:20%; }
+#boot .b2 { left:16%; bottom:12%; }
+body:has(#start:not(.gone)) #boot .bloom { display:none; }
+@media (max-height:540px) { #boot .b2 { display:none; } }
+#boot .hero { position:absolute; left:50%; top:50%; width:calc(var(--lane) + var(--back)); height:calc(135 * var(--u));
+  transform:translate(-50%, -54%); transition:opacity .35s ease-out .12s; }
+/* пока открыт выбор участка, поле пустое: за карточками и подсказкой ничего нет */
+body:has(#start:not(.gone)) #boot .hero { opacity:0; visibility:hidden; transition:none; }
+#boot .lane { position:absolute; left:var(--back); top:calc(80 * var(--u)); width:var(--lane); height:calc(43 * var(--u));
+  border-radius:calc(21.5 * var(--u)); overflow:hidden; background:#7a9722; }
+#boot .cut { position:absolute; inset:0 auto 0 0; width:calc(var(--run) + var(--deck) / 2); background:#b8d434;
+  transform:translateX(calc((var(--p) - 1) * var(--run))); }
+#boot .walker { position:absolute; left:0; top:0; width:calc(195 * var(--u)); height:100%; overflow:visible;
+  transform:translateX(calc(var(--p) * var(--run))); }
+#boot .cap { position:absolute; left:var(--back); right:0; top:calc(134 * var(--u)); display:flex; justify-content:space-between;
+  padding:0 calc(10 * var(--u)); color:#173925; font-size:19px; font-weight:800; letter-spacing:-.02em; }
+#boot .cap span { font-variant-numeric:tabular-nums; }
+#boot .leg { transform-origin:128px 139px; animation:bootStep 1.15s ease-in-out infinite paused; }
+#boot .leg.far { animation-delay:-.575s; }
+#boot .torso { animation:bootBob .575s ease-in-out infinite alternate paused; }
+#boot.walking .leg, #boot.walking .torso { animation-play-state:running; }
+@keyframes bootStep { 0%, 100% { transform:rotate(-15deg) } 50% { transform:rotate(17deg) } 75% { transform:translateY(-2.5px) rotate(2deg) } }
+@keyframes bootBob { to { transform:translateY(.8px) } }
+@media (max-width:900px) { #boot { --u:1.5px; } }
+@media (max-width:560px) { #boot { --u:1.05px; --lane:calc(100vw - 32px - var(--back)); } #boot .cap { font-size:17px; } }
+@media (prefers-reduced-motion:reduce) {
+  #boot { transition-duration:.15s; }
+  #boot .hero { transition:none; }
+  #boot .leg, #boot .torso { animation:none; }
+}
 
 body.motion-lab > :not(canvas) {display:none !important}
 body.motion-lab > canvas {animation:none !important; transform:none !important; transition:none !important}

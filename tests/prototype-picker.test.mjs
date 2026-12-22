@@ -38,7 +38,7 @@ class Element {
   remove() { this.isConnected = false; }
 }
 
-function makePage(remembered) {
+function makePage(remembered, { progress, audio } = {}) {
   const ids = [...html.matchAll(/class="pcard" data-plot="(\d+)"/g)].map(m => Number(m[1]));
   assert.deepEqual(ids, [2, 1, 0, 3]);
   const cards = ids.map(id => {
@@ -53,7 +53,8 @@ function makePage(remembered) {
   }
   const elements = { start, boot, bootBar: bar, startPlots: plots };
   const storage = new Map(remembered == null ? [] : [['lawn.plot', String(remembered)]]);
-  const listeners = {};
+  if (progress) storage.set('lawn.progress', progress);
+  const listeners = {}, fetched = [];
   const timeouts = [];
   const context = {
     window: {}, location: { search: "" }, URLSearchParams,
@@ -65,12 +66,13 @@ function makePage(remembered) {
       getItem: key => storage.get(key) ?? null,
       setItem: (key, value) => storage.set(key, String(value)),
     },
-    fetch: () => new Promise(() => {}),
+    fetch: async url => { fetched.push(url); return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) }; },
     addEventListener: (type, fn) => { (listeners[type] ||= []).push(fn); },
     setTimeout: fn => { timeouts.push(fn); return timeouts.length; },
     setInterval: () => 1,
     clearInterval() {},
     Map, Number, String, Math, isFinite, parseInt,
+    ...(audio && { Audio: class { canPlayType() { return audio; } } }),
   };
   context.window = context;
   vm.createContext(context);
@@ -81,7 +83,7 @@ function makePage(remembered) {
     for (const fn of listeners.keydown || []) fn({ code, preventDefault() { prevented = true; } });
     return prevented;
   };
-  return { context, cards, byId, storage, key, start };
+  return { context, cards, byId, storage, key, start, fetched, boot };
 }
 
 test('picker cycles in catalog order and restores remembered yard', () => {
@@ -159,4 +161,34 @@ test('returning from pause shows session progress and accepts one new selection'
   page.key('Enter');
   assert.deepEqual(entered, [2, 1]);
   assert.equal(page.start.inert, true);
+});
+
+test('cards show stored progress before the game loads; damaged storage reads as 0%', () => {
+  const pct = (page, id) => page.byId.get(id).querySelector('.pct').textContent;
+  const page = makePage(2, { progress: '{"v":1,"yards":{"2":0.42,"3":0.004}}' });
+  assert.deepEqual(['2', '1', '3'].map(id => pct(page, id)), ['42%', '0%', '<1%']);
+  page.context.__BOOT.showProgress({ 2: 0 });       // the game found no matching mask
+  assert.equal(pct(page, '2'), '0%');
+  assert.equal(pct(makePage(2, { progress: '{oops' }), '2'), '0%');
+});
+
+test('only the format the browser plays is preloaded, motor after code, no nature', async () => {
+  for (const [audio, ext, other] of [['probably', 'ogg', 'm4a'], [undefined, 'm4a', 'ogg']]) {
+    const page = makePage(2, { audio });
+    await new Promise(resolve => setImmediate(resolve));
+    const { fetched, context } = page;
+    assert.equal(context.__BOOT.format, ext);
+    assert.ok(!fetched.some(url => url.endsWith(other) || /birds|suburb/.test(url)), fetched.join());
+    assert.ok(fetched.at(-1).endsWith(`motor_idle.${ext}`), fetched.join());
+    assert.equal((await context.__BOOT.files[`motor_idle.${ext}`]).byteLength, 8);
+  }
+});
+
+test('loading weights stay close to the real file sizes', () => {
+  const rows = [...bootSource.matchAll(/\['([^']+\.js)', (\d+)\]/g)];
+  assert.equal(rows.length, 3);
+  for (const [, file, size] of rows) {
+    const real = readFileSync(join(root, file)).length;
+    assert.ok(Math.abs(real / size - 1) < 0.35, `${file}: ${real} vs ${size}`);
+  }
 });

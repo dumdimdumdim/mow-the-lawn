@@ -14,33 +14,63 @@
 <body>
 <div id="grain"></div>
 <div id="fade"></div>
-<div id="boot" aria-hidden="true">
-  <div class="field"></div>
+<div id="boot" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+  <div class="lawn">
+    <!-- крона с тенью вправо, как от деревьев в игре -->
+    <svg class="tree" viewBox="0 0 330 240" aria-hidden="true">
+      <path d="M92 62C128 30 178 34 214 50c38-6 66 14 74 40 24 16 28 46 8 64-10 30-44 42-72 34-26 20-66 18-86 0-34 4-60-16-62-42Z" fill="#2c5a1c" opacity=".36"/>
+      <path d="M86 12c26-12 58-4 70 18 26 4 42 26 36 50 14 22 6 50-16 60-8 26-38 36-62 24-22 16-54 12-68-10-28 0-48-22-44-48-16-22-8-50 16-60 8-26 40-44 68-34Z" fill="#457a33" stroke="#101407" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M78 26c20-10 42-4 50 12 18 2 30 16 26 32-14-8-26-2-36 6-14-10-30-8-38 4-16-2-26 6-30 18-16-8-18-28-6-40 4-18 18-30 34-32Zm54 74c16-6 32 0 36 14-2 16-20 22-34 16-8 8-24 8-30-2 2-16 14-26 28-28Z" fill="#6fa03a"/>
+    </svg>
+    <svg class="bloom b1" viewBox="0 0 90 60" aria-hidden="true"><use href="#bootFlower" x="12" y="14"/><use href="#bootFlower" x="46" y="34"/><use href="#bootFlower" x="70" y="10"/></svg>
+    <svg class="bloom b2" viewBox="0 0 90 60" aria-hidden="true"><defs><g id="bootFlower"><path d="M0 1q-2 6-1 11" stroke="#68852d" stroke-width="1.6" fill="none" stroke-linecap="round"/><g fill="#f6efc7"><circle cy="-3.4" r="2.7"/><circle cx="3.3" cy="-1" r="2.7"/><circle cx="2" cy="2.8" r="2.7"/><circle cx="-2" cy="2.8" r="2.7"/><circle cx="-3.3" cy="-1" r="2.7"/></g><circle r="2" fill="#d7a632"/></g></defs><use href="#bootFlower" x="14" y="36"/><use href="#bootFlower" x="40" y="12"/><use href="#bootFlower" x="74" y="30"/></svg>
+  </div>
   <div class="hero">
-    <svg viewBox="0 0 200 150" width="200" height="150" aria-hidden="true">
-      <ellipse cx="100" cy="138" rx="78" ry="8" fill="#101407" opacity=".14"/>
-      <g stroke="#101407" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
-        <rect x="96" y="86" width="44" height="16" rx="4" fill="#cf472a"/>
-        <circle cx="106" cy="104" r="5" fill="#101407"/>
-        <circle cx="134" cy="104" r="5" fill="#101407"/>
-        <path d="M100 86 L88 54" fill="none"/>
-        <path d="M88 54 L74 46" fill="none"/>
-        <circle cx="70" cy="44" r="3" fill="#101407"/>
+    <div class="lane"><i class="cut"></i></div>
+    <!-- фигура снята с кадра игры: та же камера, курс вправо -->
+    <svg class="walker" viewBox="112 70 195 135" aria-hidden="true">
+      <g fill="#2c5a1c" opacity=".38">
+        <path d="M140 155.5h45v9h-45zm0 14.5h45v9h-45z"/>
+        <path d="M256 146h16q5 0 5 5v7q23-1 23 9t-23 9v7q0 5-5 5h-16z"/>
       </g>
-      <g stroke="#101407" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
-        <circle cx="62" cy="26" r="11" fill="#101407"/>
-        <path d="M55 15 q7 -7 15 0" fill="#101407"/>
-        <rect x="51" y="38" width="22" height="26" rx="8" fill="#fcb715"/>
-        <rect x="53" y="62" width="7" height="26" rx="3" fill="#fef4b9"/>
-        <rect x="64" y="62" width="7" height="26" rx="3" fill="#fef4b9"/>
-        <rect x="52" y="87" width="9" height="5" rx="2" fill="#101407"/>
-        <rect x="64" y="87" width="9" height="5" rx="2" fill="#101407"/>
-        <path d="M71 42 L84 54" fill="none"/>
-        <path d="M53 42 L44 56" fill="none"/>
+      <g stroke="#101407" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+        <g class="leg far">
+          <path d="M120 160q0-4 5-4h13q6 1 6 6t-5 6h-13q-6 0-6-8Z" fill="#101407"/>
+          <path d="M124.500 138l10 1.500-1.500 15q-1 7-5 8.500-5 .5-4.500-4.500Z" fill="#b9ad74"/>
+        </g>
+        <g class="leg near">
+          <path d="M119.500 177q0-5.500 6-5.500h12q6 1 6 6t-6 6h-12q-6 0-6-6.500Z" fill="#101407"/>
+          <path d="M122.500 136l12 1.500 5 20q1.500 6-1.500 10l-5.500 10q-2.500 3.500-6.500 2-3.500-2-2-6l4.500-12-4-14Z" fill="#d8cd94"/>
+        </g>
+        <g class="torso">
+          <path d="M117.500 127l1.500 5q3 7 10 11l9-3 2-10Z" fill="#d8cd94"/>
+          <path d="M123 97q-6 4-6 12v18q5 7 17 8.500 7-2 9-9l2.500-6V103q-4-8-12-8.500Z" fill="#e59612"/>
+          <path d="M139 104q-1 12-5 18l7 8 4.500-10v-17q-3-2-6.500 1Z" fill="#c67d0b" stroke="none"/>
+          <path d="M146.500 98l12.500 9.500-4.500 6.500-11-6Z" fill="#d1860e"/>
+          <circle cx="137.500" cy="98.500" r="9" fill="#ecc485"/>
+          <circle cx="133" cy="95" r="10.700" fill="#101407"/>
+        </g>
+        <path d="M181 189h78" stroke="none"/>
+        <rect x="181.500" y="136.500" width="78" height="56.500" rx="10" fill="#cf3d1e"/>
+        <rect x="190.500" y="138.500" width="60" height="41" rx="6.500" fill="#b02d16"/>
+        <path d="M197 146q2-6 10-6h32q4 1 3.500 5l-1.500 5 1.500 7-1.500 6 1 6q-1 4-6 3.500h-25l-13-5Z" fill="#861f10" stroke="none"/>
+        <rect x="224.500" y="156" width="17.500" height="5" rx="1" fill="#ecd9a6" stroke="none"/>
+        <path d="M201.500 154v7q2 6.500 10 6.500t10-6.500v-7Z" fill="#2b2c20"/>
+        <circle cx="211.500" cy="154" r="10" fill="#393a2d"/>
+        <circle cx="211.500" cy="154" r="7.300" fill="none" stroke-width="2.200" stroke-dasharray="1.200 2.600" stroke-linecap="butt"/>
+        <circle cx="211.500" cy="153" r="4.300" fill="#cf3d1e" stroke="none"/>
+        <g fill="#ecd9a6"><ellipse cx="199.500" cy="193" rx="8.500" ry="4.200"/><ellipse cx="242" cy="193" rx="8.500" ry="4.200"/></g>
+        <g fill="#101407" stroke="none"><ellipse cx="199.500" cy="193.300" rx="3.200" ry="1.700"/><ellipse cx="242" cy="193.300" rx="3.200" ry="1.700"/></g>
+        <path d="M192.500 143.500l-32.500-32v31l32.500 31" fill="none" stroke-width="5.200"/>
+        <circle cx="160.500" cy="111" r="4.600" fill="#ecc485"/>
+        <g class="torso">
+          <path d="M129.500 122q5-4.500 9.500 0l3 18.500 15-2.200q3 2.500 1.500 7l-18 5.200q-6 .5-8-5Z" fill="#e59612"/>
+        </g>
+        <circle cx="160.500" cy="142" r="4.800" fill="#ecc485"/>
       </g>
     </svg>
+    <div class="cap"><b id="bootName"></b><span id="bootPct">0%</span></div>
   </div>
-  <div class="prog"><i id="bootBar"></i></div>
 </div>
 <div id="start" role="dialog" aria-modal="true" aria-labelledby="startTitle">
   <div class="picker">

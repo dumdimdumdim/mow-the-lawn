@@ -5,12 +5,8 @@
     return;
   }
   const boot = document.getElementById('boot');
-  const bar = document.getElementById('bootBar');
   const startEl = document.getElementById('start');
   const YARDS = window.YARD_CATALOG;
-  const RES = ['../vendor/three/three.module.js', 'data/plots-v2.js', 'assets/sounds/game/sounds.json',
-               'assets/sounds/game/motor_idle.ogg', 'assets/sounds/game/birds.ogg',
-               'assets/sounds/game/suburb.ogg', 'assets/sounds/game/start.ogg'];
   const defaultPick = YARDS[0]?.id;
   window.__BOOT = { pick: defaultPick, chosen: false };
   try {
@@ -18,15 +14,48 @@
     const s = Number(stored);
     if (stored !== null && Number.isInteger(s) && YARDS.some(yard => yard.id === s)) window.__BOOT.pick = s;
   } catch (e) { /* приватный режим */ }
-  let done = 0;
-  const paint = () => { if (bar) bar.style.width = Math.round(100 * done / RES.length) + '%'; };
-  paint();
-  for (const url of RES) {
-    fetch(url, { cache: 'force-cache' })
-      .then(r => r.arrayBuffer())
-      .catch(() => null)
-      .then(() => { done++; paint(); });
+
+  // ---- загрузка: доля считается по байтам того, без чего игра не начнётся.
+  // Размеры распакованные и примерные (gzip прячет точные): это веса, а не проверка.
+  const CODE = [['../vendor/three/three.module.js', 1315000], ['main.js', 290000], ['data/plots-v2.js', 18000]];
+  const TOTAL = CODE.reduce((sum, [, size]) => sum + size, 0);
+  const LOADED = 0.94;                  // остаток — запуск модуля и первый кадр
+  const got = CODE.map(() => 0);
+  const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const pctEl = document.getElementById('bootPct');
+  let target = 0, shown = 0, failed = false;
+  function paint() {
+    const pct = Math.floor(shown * 100 + 1e-6);
+    boot?.style.setProperty?.('--p', shown.toFixed(4));
+    boot?.setAttribute('aria-valuenow', String(pct));
+    if (pctEl) pctEl.textContent = failed ? '' : pct + '%';
   }
+  async function pull(url, onBytes, options) {
+    const r = await fetch(url, { cache: 'force-cache', ...options });
+    if (!r.ok) throw new Error(url);
+    if (!onBytes || !r.body?.getReader) return r.arrayBuffer();
+    for (const reader = r.body.getReader();;) {
+      const { done, value } = await reader.read();
+      if (done) return null;
+      onBytes(value.length);
+    }
+  }
+  const count = () => { target = LOADED * got.reduce((a, b) => a + b, 0) / TOTAL; };
+  const code = CODE.map(([url, size], i) =>
+    pull(url, n => { got[i] = Math.min(size, got[i] + n); count(); })
+      .then(() => { got[i] = size; count(); }).catch(() => null));
+
+  // ---- звук: формат тот же, что возьмёт игра. Мотор — сразу за кодом; птиц и
+  // пригород грузит сама игра после мотора. Буферы передаём, чтобы не качать дважды.
+  let format = 'm4a';
+  try { if (new Audio().canPlayType('audio/ogg; codecs="vorbis"')) format = 'ogg'; } catch (e) { /* m4a */ }
+  const DIR = 'assets/sounds/game/';
+  const file = (name, options) => pull(DIR + name, null, options).catch(() => null);
+  window.__BOOT.format = format;
+  window.__BOOT.files = {
+    ['start.' + format]: file('start.' + format, { priority: 'low' }),
+    ['motor_idle.' + format]: Promise.all(code).then(() => file('motor_idle.' + format)),
+  };
   const cards = [...document.querySelectorAll('#startPlots .pcard')];
   const byId = new Map(cards.map(c => [+c.dataset.plot, c]));
   for (const yard of YARDS) {
@@ -50,7 +79,11 @@
       card.querySelector('.fill').style.width = pct + '%';
     }
   }
-  renderProgress({});
+  // доли прошлых визитов — сразу; игра сверит их с сохранёнными масками и поправит
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem('lawn.progress'))?.yards || {}; } catch (e) { /* нет данных */ }
+  renderProgress(stored);
+  window.__BOOT.showProgress = renderProgress;
   sync();
   window.showYardPicker = (id, fractions) => {
     window.__BOOT.pick = id;
@@ -61,7 +94,9 @@
     startEl.classList.remove('gone');
     byId.get(id).focus();
   };
+  const nameEl = document.getElementById('bootName');
   const closeStart = () => {
+    if (nameEl && !failed) nameEl.textContent = YARDS.find(yard => yard.id === window.__BOOT.pick)?.name ?? '';
     if (!startEl || !startEl.isConnected) return;
     startEl.inert = true;
     startEl.classList.add('gone');
@@ -100,11 +135,42 @@
       return;
     }
   }, true);
-  const wait = setInterval(() => {
-    if (!(window.__READY && window.__MOW)) return;
-    clearInterval(wait);
-    if (bar) bar.style.width = '100%';
-    setTimeout(() => { if (boot) { boot.classList.add('gone'); setTimeout(() => boot.remove(), 500); } }, 250);
-  }, 80);
-  setTimeout(() => { if (boot && boot.isConnected && !boot.classList.contains('gone')) boot.classList.add('gone'); }, 12000);
+  // ---- кадры загрузки: косилка догоняет загруженное; встала сеть — встал и человек
+  let last = 0, frames = 0, leaving = false, readyAt = 0, readyFrom = 0;
+  function leave() {
+    leaving = true;
+    boot.classList.remove('walking');
+    boot.classList.add('gone');         // под слоем уже идёт игра: просто проявляем её
+    setTimeout(() => boot.remove(), 700);
+  }
+  function step(now) {
+    if (!boot || !boot.isConnected || leaving) return;
+    requestAnimationFrame(step);
+    const dt = Math.min(0.25, (now - (last || now)) / 1000);
+    last = now;
+    if (window.__READY && window.__MOW) {
+      if (!readyAt) { readyAt = now; readyFrom = shown; }
+      target = 1; frames++;
+    }
+    const gap = target - shown;
+    if (calm) shown = target;
+    else if (readyAt) {                 // остаток доезжаем за 0.6 с по часам, даже при редких кадрах
+      const t = Math.min(1, (now - readyAt) / 600);
+      shown = readyFrom + (1 - readyFrom) * t * (2 - t);
+    } else shown = Math.min(target, shown + dt * Math.min(0.6, 0.04 + gap * 3));
+    boot.classList.toggle('walking', !calm && gap > 0.002);
+    paint();
+    // первые кадры собирают шейдеры — ждём, пока игра пойдёт ровно
+    if (readyAt && (frames > 3 || now - readyAt > 1200) && (shown >= 1 || !window.__BOOT.chosen)) leave();
+  }
+  paint();
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(step);
+  // сеть подвела — говорим об этом и даём перезагрузить, а не показываем пустой экран
+  addEventListener('error', e => {
+    if (e.target?.tagName !== 'SCRIPT' || window.__READY || !boot) return;
+    failed = true;
+    if (nameEl) nameEl.textContent = 'Could not load. Tap to try again';
+    paint();
+    boot.addEventListener('click', () => location.reload());
+  }, true);
 })();
