@@ -1,0 +1,74 @@
+{
+ "motor_idle": {
+  "lufs": -20.0,
+  "crest_db": 13.2,
+  "ogg": {
+   "file": "assets/sounds/game/motor_idle.ogg",
+   "loop_start": 0.25,
+   "loop_end": 30.25,
+   "seam_rms_diff_db": 0.31,
+   "seam_jump": 0.0123,
+   "offset_samples": 0,
+   "corr": 1.0,
+   "duration": 30.0
+  },
+  "m4a": {
+   "file": "assets/sounds/game/motor_idle.m4a",
+   "loop_start": 0.25,
+   "loop_end": 30.25,
+   "seam_rms_diff_db": 0.28,
+   "seam_jump": 0.0129,
+   "offset_samples": 0,
+   "corr": 1.0,
+   "duration": 30.0
+  }
+ },
+ "birds": {
+  "lufs": -28.0,
+  "crest_db": 16.7,
+  "ogg": {
+   "file": "assets/sounds/game/birds.ogg",
+   "loop_start": 0.25,
+   "loop_end": 70.16,
+   "seam_rms_diff_db": -0.95,
+   "seam_jump": 0.0028,
+   "offset_samples": 0,
+   "corr": 0.999,
+   "duration": 69.91
+  },
+  "m4a": {
+   "file": "assets/sounds/game/birds.m4a",
+   "loop_start": 0.25,
+   "loop_end": 70.16,
+   "seam_rms_diff_db": -0.98,
+   "seam_jump": 0.0005,
+   "offset_samples": 0,
+   "corr": 1.0,
+   "duration": 69.91
+  }
+ },
+ "suburb": {
+  "lufs": -27.9,
+  "crest_db": 28.2,
+  "ogg": {
+   "file": "assets/sounds/game/suburb.ogg",
+   "loop_start": 0.25,
+   "loop_end": 71.03,
+   "seam_rms_diff_db": -0.02,
+   "seam_jump": 0.0009,
+   "offset_samples": 0,
+   "corr": 1.0,
+   "duration": 70.78
+  },
+  "m4a": {
+   "file": "assets/sounds/game/suburb.m4a",
+   "loop_start": 0.25,
+   "loop_end": 71.03,
+   "seam_rms_diff_db": -0.06,
+   "seam_jump": 0.0004,
+   "offset_samples": 0,
+   "corr": 1.0,
+   "duration": 70.78
+  }
+ }
+}
