@@ -338,3 +338,19 @@ test('fresh turf, recut, paving and engine-off movement produce distinct cutting
     globalThis.motionTestMotor.on = true;
   }
 });
+
+test('turning does not stall between walking and pivoting', () => {
+  freshStadium();
+  for (const first of [{ up: true }, { up: true, left: true }]) {
+    M.reset(); M.gaitRun(1.5, first, 10);
+    let still = 0, worst = 0;
+    for (let i = 0; i < 90; i++) {
+      M.gaitRun(1 / 60, { left: true }, 1);
+      still = Math.abs(M.gait.yawRate) < 0.15 && Math.abs(M.state.speed) < 0.08 ? still + 1 : 0;
+      worst = Math.max(worst, still);
+    }
+    assert.ok(worst <= 6, `замер на ${(worst / 60).toFixed(2)} с`);
+  }
+  M.reset(); M.gaitRun(1.5, { left: true }, 10); M.gaitRun(0.3, {}, 1);
+  assert.ok(Math.abs(M.gait.yawRate) < 0.05, 'после отпускания клавиши поворот останавливается сразу');
+});

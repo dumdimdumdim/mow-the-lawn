@@ -1162,10 +1162,7 @@ function ensureArmReach() {
 // радиуса CHAR_BACK вокруг центра косилки; руки остаются на грипе.
 const PIVOT_RATE = 1.0;                // рад/с разворота косилки на месте (F12: на треть быстрее)
 const PIVOT_ACC = 6;                   // рад/с²: косилка набирает поворот за ~0.17 с
-let driveHold = 0;                     // и хода после разворота, с
-let pivotHold = 0;                     // задержка разворота после хода, с
 let pivotW = 0;                        // текущая скорость разворота
-const PIVOT_OFF = 0;                   // точка разворота позади центра косилки, м
 const HIP_Y = 0.88;                    // высота бедра в локальных координатах фигуры
 const THIGH_L = 0.46, SHIN_L = 0.42;   // звенья IK: бедро→колено, колено→лодыжка
 const LEG_REACH = THIGH_L + SHIN_L;
@@ -1900,15 +1897,11 @@ function physicsStep(dt) {
   const running = motor.on && motor.crank <= 0;   // нож — только на работающем
   // катить косилку можно и с заглушённым двигателем (толкаем), просто без среза
   const canMove = !transitionBusy;
-  // после разворота сначала ставим ноги прямо (не дольше 0.4 с), потом толкаем
-  if (gait.settled || Math.abs(gait.legYaw) < 0.35) driveHold = 0;
-  else if (pivotW !== 0) driveHold = 0.4;
-  else driveHold = Math.max(0, driveHold - dt);
-  const go = canMove && !driveHold;
-  const target = go ? (keys.up ? MAX_SPEED : (keys.down ? REV_SPEED : 0)) : 0;
+  const target = canMove ? (keys.up ? MAX_SPEED : (keys.down ? REV_SPEED : 0)) : 0;
+  const startK = Math.abs(gait.legYaw) > 0.35 && Math.abs(state.speed) < 0.5 ? 0.5 : 1; // мягкий старт, пока ноги не встали прямо
   const acc = target > state.speed ? 1.2 : 2.5;   // разгон / торможение, м/с²
   const v0 = state.speed;
-  state.speed += THREE.MathUtils.clamp(target - state.speed, -acc * dt, acc * dt);
+  state.speed += THREE.MathUtils.clamp(target - state.speed, -acc * startK * dt, acc * startK * dt);
   gait.dv = (state.speed - v0) / Math.max(dt, 1e-6);
   if (!keys.up && !keys.down && Math.abs(state.speed) < 0.02) state.speed = 0;
 
@@ -1916,22 +1909,20 @@ function physicsStep(dt) {
   const steer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
   // разворот на месте: без up/down и на стоянке косилка крутит heading на месте
   // (позиция не меняется), фигура позади рукоятки идёт по дуге вокруг центра
-  const pivotFree = !keys.up && !keys.down && state.speed === 0;
-  // после хода сначала собираем ноги под собой (не дольше 0.35 с), потом обходим косилку
-  if (state.speed !== 0) pivotHold = 0.35; else pivotHold = gait.settled ? 0 : Math.max(0, pivotHold - dt);
-  const pivotAim = pivotFree && !pivotHold ? steer * PIVOT_RATE : 0;
-  pivotW += THREE.MathUtils.clamp(pivotAim - pivotW, -PIVOT_ACC * dt, PIVOT_ACC * dt);
-  const pivotNow = pivotFree && pivotW !== 0;
-  if (pivotNow) {
-    // разворот на месте — вокруг точки PIVOT_OFF позади центра (как косилку
-    // разворачивают на задних колёсах): фигуре идти по малой дуге, без семенения
-    const px = state.x - Math.sin(state.heading) * PIVOT_OFF, pz = state.z - Math.cos(state.heading) * PIVOT_OFF;
+  // Скорость поворота одна на всё и меняется непрерывно: на ходу её задаёт руль,
+  // без хода — разворот вокруг косилки. Между ними нет провала до нуля.
+  const pivotFree = !keys.up && !keys.down;
+  const sf = 0.35 + 0.65 * Math.min(Math.abs(state.speed) / MAX_SPEED, 1);
+  // раскручиваемся мягко, пока ноги после ходьбы не собрались; остановка и смена стороны — сразу
+  const pa = steer && pivotW * steer >= 0 && (Math.abs(state.speed) > 0.02 || !gait.settled) && Math.abs(pivotW) < PIVOT_RATE ? (gait.back || state.speed < 0 ? 6 : 1.5) : PIVOT_ACC;
+  if (pivotFree) {
+    pivotW += THREE.MathUtils.clamp(steer * PIVOT_RATE - pivotW, -pa * dt, pa * dt);
     state.heading += pivotW * dt;
-    state.x = px + Math.sin(state.heading) * PIVOT_OFF;
-    state.z = pz + Math.cos(state.heading) * PIVOT_OFF;
-  } else if (!pivotFree) {
-    const sf = 0.35 + 0.65 * Math.min(Math.abs(state.speed) / MAX_SPEED, 1);
-    state.heading += steer * TURN_RATE * sf * dt * Math.sign(state.speed || 1);
+  } else {
+    const ta = Math.abs(gait.legYaw) > 0.35 && Math.abs(state.speed) < 0.5 ? PIVOT_ACC : 40;
+    const aim = steer * TURN_RATE * sf * Math.sign(state.speed || 1);
+    pivotW += THREE.MathUtils.clamp(aim - pivotW, -ta * dt, ta * dt);
+    state.heading += pivotW * dt;
   }
   updateMowGuide(dt);
 
