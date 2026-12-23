@@ -396,9 +396,9 @@ export default [
   "lawns": [
    {
     "x": -2.05,
-    "z": 5.25,
+    "z": 5.475,
     "w": 14.700000000000001,
-    "d": 7.8999999999999995
+    "d": 7.45
    }
   ],
   "verge": {
@@ -516,7 +516,7 @@ export default [
    "z": 8.7,
    "heading": 1.5707963267948966
   },
-  "mow_area_m2": 116,
+  "mow_area_m2": 110,
   "mow_minutes_at_1_3": 4,
   "neighbors": [
    {
@@ -667,6 +667,14 @@ export default [
      "d": 6.0
     },
     "tree": null
+   }
+  ],
+  "gravel": [
+   {
+    "x": -2.05,
+    "z": 1.525,
+    "w": 14.7,
+    "d": 0.45
    }
   ]
  },

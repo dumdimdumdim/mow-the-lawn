@@ -122,15 +122,15 @@ export function createPrint({ SUN, noise }) {
       uniforms: { uSee: seeU, uSurfaceNoise: noise, uSun: { value: SUN }, uC: { value: new THREE.Vector3(c.r, c.g, c.b) }, uS: { value: new THREE.Vector3(s.r, s.g, s.b) }, uOp: { value: 1 } },
       vertexShader: /* glsl */`
         ${vc ? 'attribute vec3 color; attribute float aLeaf; varying vec3 vC; varying float vL;' : ''}
-        varying vec3 vN; varying vec3 vW; ${inst ? 'varying float vSide;' : ''} varying vec2 vP; ${see ? 'varying vec2 vB;' : ''}
+        varying vec3 vN; varying vec3 vW; ${inst ? 'varying float vSide;' : ''} varying vec2 vP; ${see ? 'varying vec2 vB; varying vec2 vF;' : ''}
         void main() { mat4 mm = modelMatrix ${inst ? '* instanceMatrix' : ''};
           ${vc ? 'vC = pow(color, vec3(1.0 / 2.2)); vL = aLeaf;' : ''}
           ${inst ? 'vSide = abs(normal.x) > 0.95 ? 1.0 : 0.0;' : ''}
-          vN = normalize(mat3(mm) * normal); vec4 wp = mm * vec4(position, 1.0); vW = wp.xyz; ${see ? (inst ? 'vB = mm[3].xz;' : 'vB = wp.xz;') : ''}
+          vN = normalize(mat3(mm) * normal); vec4 wp = mm * vec4(position, 1.0); vW = wp.xyz; ${see ? (inst ? 'vB = mm[3].xz; vF = normalize(vec2(-mm[0].z, mm[0].x)); vF *= sign(vF.x + vF.y);' : 'vB = wp.xz; vF = vec2(0.0);') : ''}
           vP = ${local ? 'position.xz + position.y * vec2(0.62, -0.41)' : 'wp.xz + wp.y * vec2(0.62, -0.41)'};
           gl_Position = projectionMatrix * viewMatrix * wp; }`,
       fragmentShader: /* glsl */`
-        varying vec3 vN; varying vec3 vW; varying vec2 vP; uniform vec3 uSun; uniform vec3 uC; uniform vec3 uS; uniform float uOp; ${see ? 'varying vec2 vB; uniform vec2 uSee;' : ''}
+        varying vec3 vN; varying vec3 vW; varying vec2 vP; uniform vec3 uSun; uniform vec3 uC; uniform vec3 uS; uniform float uOp; ${see ? 'varying vec2 vB; varying vec2 vF; uniform vec2 uSee;' : ''}
         ${inst ? 'varying float vSide;' : ''} ${vc ? 'varying vec3 vC; varying float vL;' : ''}
         ${brushGLSL}
         void main() {
@@ -155,7 +155,9 @@ export function createPrint({ SUN, noise }) {
           float op = uOp;
           ${see ? `
             // забор между камерой и косилкой просвечивает: виден весь газон до кромки
-            vec2 q = vB - uSee; float front = smoothstep(-0.5, 0.2, dot(q, vec2(0.7071)));
+            vec2 q = vB - uSee; 
+            // vF — нормаль забора к камере: просвечивает только забор ПЕРЕД косилкой, не позади
+            float front = dot(vF, vF) < 0.5 ? 1.0 : smoothstep(0.0, 0.12, dot(q, vF));
             op *= mix(1.0, 0.16, front * (1.0 - smoothstep(2.0, 3.4, length(q))));` : ''}
           gl_FragColor = vec4(pow(max(grain(c, t), 0.0), vec3(2.2)), op);
           #include <colorspace_fragment>
@@ -166,15 +168,15 @@ export function createPrint({ SUN, noise }) {
   const M = {
     wall: ink(P.paper, 0xd8d39a), roof: ink(P.red, P.redDark, { mode: 1 }), roofDark: ink(P.redDark, P.redDark),
     wood: ink(0xe3b566, 0xb98a45), woodDark: ink(0xb98a45, 0x7a4a12), white: ink(P.paper, 0x8fc0a2),
-    door: ink(P.red, P.redDark), leaf: ink(P.mid, P.deep, { mode: 2 }), trunk: ink(0x80551f, 0x4d3213), soil: ink(P.deep, P.deep),
-    glass: ink(0x1f4f47, 0x1f4f47), garage: ink(0xcf3f24, P.redDark), picket: ink(0xfff4bd, 0xa3ccaa, { inst: true, th: 0.30, see: true }), board: ink(P.paper, 0xe4dba0, { see: true }), post: ink(0xe3b566, 0xb98a45, { see: true }),
+    door: ink(P.red, P.redDark), leaf: ink(P.mid, P.deep, { mode: 2 }), trunk: ink(0x80551f, 0x4d3213), soil: ink(0xa9874c, 0xa9874c), plinth: ink(0xc4a768, 0x93804f), entry: ink(0x2c7a72, 0x1f4f47),
+    glass: ink(0x1f4f47, 0x1f4f47), garage: ink(0xcf3f24, P.redDark), picket: ink(0xfff4bd, 0xa3ccaa, { inst: true, th: 0.30, see: true }), board: ink(P.paper, 0xe4dba0, { see: true }), boardFar: ink(P.paper, 0xe4dba0), post: ink(0xe3b566, 0xb98a45, { see: true }),
     prop: ink(P.paper, P.teal, { vc: true }),
   };
   // подмена материалов готового участка: код построек в main.js не меняется
   function reink(g, ctx, crowns) {
     const map = new Map([[ctx.matWall, M.wall], [ctx.matRoof, M.roof], [ctx.matRoofDark, M.roofDark], [ctx.matWood, M.wood], [ctx.matWoodDark, M.woodDark],
-      [ctx.matFence, M.white], [ctx.matPants, M.white], [ctx.matDoor, M.door], [ctx.matLeaf, M.leaf], [ctx.matTrunk, M.trunk], [ctx.matSoil, M.soil],
-      [ctx.matGlass, M.glass], [ctx.matRoofOut, M.garage], [ctx.matRidgeOut, M.garage], [ctx.matStoop, M.white]]);
+      [ctx.matFence, M.white], [ctx.matPants, M.white], [ctx.matDoor, M.entry], [ctx.matLeaf, M.leaf], [ctx.matTrunk, M.trunk], [ctx.matSoil, M.soil],
+      [ctx.matGlass, M.glass], [ctx.matRoofOut, M.garage], [ctx.matRidgeOut, M.garage], [ctx.matStoop, M.wood]]);
     for (const c of crowns) {                       // у каждой кроны своя прозрачность
       const m = M.leaf.clone(); m.uniforms.uSurfaceNoise = noise;
       for (const k of ['transparent', 'depthWrite', 'stencilWrite', 'stencilRef', 'stencilFunc', 'stencilFail', 'stencilZFail', 'stencilZPass']) m[k] = c.mat[k];

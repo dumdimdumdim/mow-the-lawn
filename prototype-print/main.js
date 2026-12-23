@@ -437,6 +437,7 @@ function configureMask(P) {
   if (maskCanvas.width !== W || maskCanvas.height !== H) {
     maskCanvas.width = W; maskCanvas.height = H;          // сбрасывает и контекст
     maskTex.dispose();                                    // новый размер — новое хранилище текстуры
+    maskTex.source = new THREE.Source(maskCanvas);        // даже если кто-то держит прежний источник
   }
   // край маски в 2 px не штампуем: за пределами маски шейдер растягивает краевой пиксель
   mctx.restore(); mctx.save();
@@ -2172,6 +2173,7 @@ matFenceShadow.transparent = true;
 matFenceShadow.blending = THREE.CustomBlending;
 // тени предметов — те же настройки, что у тени фигуры (multiply, тот же tint/alpha)
 const matPropShadow = matFenceShadow.clone();
+Object.assign(matPropShadow.uniforms, shadowUniforms);   // clone() копирует и текстуру маски: копия держала старый участок в видеопамяти
 matPropShadow.uniforms.uAlpha.value = SH_ALPHA;
 
 let yardGroup = null;
@@ -2524,6 +2526,12 @@ function propHouse(g, sink, { x, z, w = 7.2, d = 5.4, h = 3.0, roofH = 1.9, yaw 
     const chim = new THREE.Mesh(new THREE.BoxGeometry(0.52, 1.15, 0.52), matRoofDark);
     chim.position.set(w * 0.28, h + roofH * 0.62, -d * 0.18);
     grp.add(outlined(chim));
+  }
+  // цоколь: отделяет стену от дорожки — они одного бумажного цвета
+  if (SCENERY_ON && facade) {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(w + 0.40, 0.42, d + 0.40), print.M.plinth);
+    base.position.y = 0.21;
+    grp.add(base);
   }
   // межэтажный пояс у двухэтажного дома
   const floorH = h / floors;
@@ -3690,7 +3698,7 @@ function stadiumBoardPanels(P) {
 function propBoards(g, sink, P) {
   for (const b of stadiumBoardPanels(P)) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(b.w, P.boards.h, b.d),
-      SCENERY_ON ? print.M.board : new THREE.MeshBasicMaterial({ color: b.color }));
+      SCENERY_ON ? (b.d > b.w ? b.x > 0 : b.z > 0) ? print.M.board : print.M.boardFar : new THREE.MeshBasicMaterial({ color: b.color }));
     m.position.set(b.x, P.boards.h / 2, b.z);
     shadowSkip.push(m);
     if (SCENERY_ON) m.renderOrder = 6.5;   // у косилки щит просвечивает
