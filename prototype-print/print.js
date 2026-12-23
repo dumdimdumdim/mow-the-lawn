@@ -53,11 +53,11 @@ export const printSurfaceGLSL = brushGLSL + /* glsl */`
     vec3 t = brush(p);
     vec2 grid = (p + vec2(0.35, 0.6)) / 1.65, id = floor(grid + 0.5), ce = floor(grid);
     vec2 d = abs(grid - id) * 1.65 + 0.018 * t.b;
-    vec2 keep = step(0.42, vec2(h21(vec2(id.x, ce.y * 0.5) + 3.0), h21(vec2(ce.x * 0.5, id.y) + 71.0)));
+    vec2 keep = step(0.58, vec2(h21(vec2(id.x, ce.y * 0.5) + 3.0), h21(vec2(ce.x * 0.5, id.y) + 71.0)));
     float w = 0.0085 + 0.012 * t.r, aa = max(0.004, 0.55 * (fwidth(p.x) + fwidth(p.y)));
     vec2 j = keep * (1.0 - smoothstep(vec2(w), vec2(w + aa), d));
     vec3 c = grain(vec3(0.992, 0.945, 0.706), t);
-    c = mix(c, vec3(0.62, 0.62, 0.38), max(j.x, j.y) * step(-0.17, t.r));
+    c = mix(c, vec3(0.83, 0.79, 0.55), max(j.x, j.y) * step(-0.17, t.r));
     return c * mix(vec3(1.0), vec3(${PRINT_TINT.join(',')}), shadow);
   }`;
 export const printShVert = /* glsl */`
@@ -69,7 +69,7 @@ export const printShFrag = /* glsl */`
   uniform vec3 uTint; uniform float uAlpha; varying float vRag; varying vec2 vP; ${brushGLSL}
   uniform sampler2D uMask; uniform vec4 uMaskRect; uniform vec4 uLawn[4]; uniform int uLawnCount;
   void main() {
-    if (vRag > 0.0 && vRag + 1.25 * brush(vP).r > 0.84) discard;
+    if (vRag > 0.0 && vRag + 0.8 * brush(vP).r > 0.88) discard;
     vec3 t = uTint;
     float on = 0.0;
     for (int i = 0; i < 4; i++) { if (i >= uLawnCount) break; vec2 q = abs(vP - uLawn[i].xy) - uLawn[i].zw; on = max(on, step(max(q.x, q.y), 0.0)); }
@@ -151,7 +151,7 @@ export function createPrint({ SUN, noise }) {
   const P = INK;
   const M = {
     wall: ink(P.paper, P.teal), roof: ink(P.red, P.redDark, { mode: 1 }), roofDark: ink(P.redDark, P.redDark),
-    wood: ink(P.yellow, P.yellowDark), woodDark: ink(P.yellowDark, 0x7a4a12), white: ink(P.paper, 0x8fc0a2),
+    wood: ink(0xe3b566, 0xb98a45), woodDark: ink(0xb98a45, 0x7a4a12), white: ink(P.paper, 0x8fc0a2),
     door: ink(P.red, P.redDark), leaf: ink(P.mid, P.deep, { mode: 2 }), trunk: ink(0x80551f, 0x4d3213), soil: ink(P.deep, P.deep),
     glass: ink(0x1f4f47, 0x1f4f47), garage: ink(P.teal, 0x3b7f78), picket: ink(0xfff4bd, 0xa3ccaa, { inst: true, th: 0.30 }),
     prop: ink(P.paper, P.teal, { vc: true }),

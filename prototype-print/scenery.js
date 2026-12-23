@@ -188,13 +188,21 @@ export function createScenery(ctx) {
     }
   }
   const _v = new THREE.Vector3();
-  function crownShadow(crown) {            // вместо сплошной оболочки кроны
+  // Тень дерева — одно спокойное пятно: без просветов, рваных краёв и движения.
+  function crownShadow(sink, crown) {
+    if (crown.position.x !== 0) return;      // боковые шары кроны уже внутри пятна
     crown.updateWorldMatrix(true, false);
     crown.getWorldPosition(_v);
     crown.geometry.computeBoundingSphere();
-    // короче и меньше честной проекции: дерево даёт тень у забора, газон остаётся на солнце
-    const r = crown.geometry.boundingSphere.radius * 0.74, y = _v.y * 0.60;
-    dapple(_v.x + shOff.x * y, _v.z + shOff.y * y, r * 1.3, r, y, Math.round(120 * r), Math.round(_v.x) * 0.7, crown.position.x === 0);
+    const r = crown.geometry.boundingSphere.radius * 0.84, y = _v.y * 0.60;
+    const cx = _v.x + shOff.x * y, cz = _v.z + shOff.y * y;
+    const sl = Math.hypot(shOff.x, shOff.y), dx = shOff.x / sl, dz = shOff.y / sl, n = 72;
+    const at = i => {
+      const a = i / n * Math.PI * 2, q = r * (1 + 0.035 * Math.sin(a * 5 + 0.6) + 0.02 * Math.sin(a * 3 + 2));
+      const u = Math.cos(a) * q * 1.22, v = Math.sin(a) * q;
+      return [cx + u * dx - v * dz, cz + u * dz + v * dx, 0];
+    };
+    for (let i = 0; i < n; i++) sink.push([cx, cz, 0], at(i + 1), at(i));
   }
 
   // ---------- ткань: бельё и флажки ----------
@@ -480,40 +488,11 @@ export function createScenery(ctx) {
 
   // ---------- участки: у каждого своё настроение ----------
   function yardSmall(g, P, k, gh, gsh, sink) {
-    // Small — «суббота, все дома»: мальвы, мел на дорожке, бельё, кот на навесе
-    const hw = P.w / 2, zp = P.lines.property;
-    tallFlowers(k, sink, -hw - 0.22, 0.4, -hw - 0.22, 7.8, { pal: 'pink', step: 0.72 });
-    flowers(k, -hw - 0.2, 0, -hw - 0.2, 8.6, { pal: 'pink', h: 0.42, step: 0.34, r: 0.2 });
-    bed(k, P, sink);
-    flowers(k, -2.3, zp + 0.2, -1.55, zp + 0.2, { pal: 'warm', h: 0.36, jit: 0.05 });
-    flowers(k, 0.35, zp + 0.2, 1.1, zp + 0.2, { pal: 'warm', h: 0.36, jit: 0.05 });
-    pot(k, sink, -1.12, 1.86, 0.34, 0.8); pot(k, sink, -0.08, 1.86, 0.34, 0.8);
-    hopscotch(k, 5.75, 7.6, 5);
-    // сад справа от дома, за закрытым заборчиком
+    // Small — тишина: газон, дом, дерево. Ничего мелкого и ничего, что движется само.
+    // Сад за закрытым заборчиком — просто ровная зелень.
+    void k; void sink;
     ctx.propFlat(g, 3.45, 11.7, 5.72, -6.5, ctx.matGarden, 0.007);
-    for (const [z, pal] of [[-2.1, 'sun'], [-8.6, 'warm']]) {
-      soilRow(k, 2.7, 0.95, 5.75, z);
-      flowers(k, 4.55, z, 6.95, z, { pal, h: 0.5, jit: 0.24, step: 0.2, r: 0.2 });
-    }
-    // бельё
-    const lz = -4.9, x0 = 4.25, x1 = 7.2;
-    for (const px of [x0, x1]) k.box(0.09, 1.95, 0.09, C.white, { x: px, y: 0.97, z: lz });
-    for (const dz of [0, 0.75]) k.box(x1 - x0, 0.018, 0.018, C.ink, { x: (x0 + x1) / 2, y: 1.86, z: lz + dz, fine: true });
-    for (const px of [x0, x1]) k.box(0.07, 0.07, 0.95, C.white, { x: px, y: 1.86, z: lz + 0.37 });
-    const sheet = (w, h, col, x, z, ph) => { addCloth(new THREE.PlaneGeometry(w, h, 7, 5), col, ph, 1, w, h, mat4(x, 1.86 - h / 2, z)); ctx.shBox(sink, x, z, w, 0.05, 1.86, 0, 1.86 - h); };
-    sheet(1.35, 1.15, C.white, 5.05, lz + 0.75, 0); sheet(1.0, 0.95, C.yellow, 6.4, lz + 0.75, 1.3);
-    sheet(0.7, 0.7, C.red, 4.75, lz, 2.2); sheet(1.5, 1.1, C.cream, 6.1, lz, 3);
-    addCat(g, -3.1, 2.80, 0.95);
-    car(k, sink, 0.6, P.lines.curb + 1.35, 0, 0xfdf1b4);
-    // сосед слева: клён с тенью через забор, дождеватель; мяч, который к нему улетел
-    ghostTree(gh, gsh, -11.4, 1.6, 1.8, 2.2, 5); sprinkler(g, -10.9, 5.9);
-    gh.at(-10.9, 0, 5.9).cyl(0.05, 0.1, 0.22, G.wood, { y: 0.1 }); gh.at(0, 0, 0);
-    lostBall(k, sink, -8.75, 4.3);
-    // сосед справа: детский бассейн и пара низких кустов
-    gh.at(10.3, 0, 4.6).cyl(1.05, 1.0, 0.3, G.white, { y: 0.12 }, 24).disc(0.95, G.water, 0, 0.275, 0, 24); gh.at(0, 0, 0);
-    ctx.shDisc(gsh, 10.3, 4.6, 1.05, 0.25, 24);
-    ghostHedge(gh, gsh, 8.3, 0.6, 8.3, 2.6, 0.8);
-    flowers(k, hw + 0.3, 1.6, hw + 0.3, 3.0, { pal: 'warm', h: 0.36, jit: 0.06, step: 0.36 });
+    ghostTree(gh, gsh, -11.4, 1.6, 1.8, 2.2, 5);
   }
   function yardMedium(g, P, k, gh, gsh, sink) {
     // Medium — «после школы»: кольцо у гаража, контейнеры к вывозу, ухоженная клумба
@@ -672,10 +651,6 @@ export function createScenery(ctx) {
     if (!still) uTime.value += dt;
     const t = uTime.value;
     if (cat) cat.rotation.z = 0.22 * Math.sin(t * 0.7) * Math.max(0, Math.sin(t * 0.23));
-    if (!still) for (const c of crowns) if (c.tree.parallax) {        // кроны дышат вместе с тенью
-      const h = c.rest.y / 3, a = t * 0.55 + c.tree.x * 0.7;
-      c.mesh.position.x += 0.035 * h * Math.sin(a + c.r); c.mesh.position.z += 0.025 * h * Math.cos(a * 0.83 + c.r);
-    }
     for (const f of flags) {                                           // гибкая стойка
       const dx = f.position.x - mower.x, dz = f.position.z - mower.z, d = Math.hypot(dx, dz);
       const b = d < 1.5 ? 1.25 * (1 - THREE.MathUtils.smoothstep(d, 0.45, 1.5)) : 0, n = d || 1;

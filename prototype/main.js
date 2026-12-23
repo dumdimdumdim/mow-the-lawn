@@ -1157,6 +1157,8 @@ function ensureArmReach() {
 // радиуса CHAR_BACK вокруг центра косилки; руки остаются на грипе.
 const PIVOT_RATE = 1.0;                // рад/с разворота косилки на месте (F12: на треть быстрее)
 const PIVOT_ACC = 6;                   // рад/с²: косилка набирает поворот за ~0.17 с
+let driveHold = 0;                     // и хода после разворота, с
+let pivotHold = 0;                     // задержка разворота после хода, с
 let pivotW = 0;                        // текущая скорость разворота
 const PIVOT_OFF = 0;                   // точка разворота позади центра косилки, м
 const HIP_Y = 0.88;                    // высота бедра в локальных координатах фигуры
@@ -1191,14 +1193,14 @@ function hipWorldXZ(side) {
 const gait = {
   cyc: 0, phase: 0, steps: 0, L: 0.5, charSpeed: 0, yawRate: 0, dv: 0,
   vs: 0, ws: 0, vx: 0, vz: 0, goOn: 0, turnOn: 0, rate: 0, curv: 0,          // сглаженные скорости: фигура, рыск, центр косилки
-  walking: false, back: false, legYaw: 0, legYawT: 0, trackT: 0,
+  walking: false, back: false, legYaw: 0, legYawT: 0, trackT: 0, restYaw: 0,
   settle: 1, settled: true, lastDist: 0, inited: false, idleTime: 0, visualHip: null,
   dir: new THREE.Vector3(Math.sin(START.heading), 0, Math.cos(START.heading)),
   prev: new THREE.Vector3(), prevAngle: START.heading, prevX: START.x, prevZ: START.z,
   feet: [0, 1].map(() => ({
     sole: new THREE.Vector3(), yaw: START.heading, pitch: 0, mode: 'stance', q: 0,
     from: new THREE.Vector3(), fromYaw: START.heading, fromPitch: 0, landPitch: 0,
-    to: new THREE.Vector3(), toYaw: 0, fresh: false,
+    to: new THREE.Vector3(), toYaw: 0, fresh: false, q0: 0,
   })),
 };
 
@@ -1208,7 +1210,7 @@ function reinitGait() {
   updatePose(0);
   const [cx, cz] = charWorldXZ();
   Object.assign(gait, { cyc: 0, phase: 0, steps: 0, L: 0.5, charSpeed: 0, yawRate: 0, dv: 0,
-    vs: 0, ws: 0, vx: 0, vz: 0, goOn: 0, turnOn: 0, rate: 0, curv: 0, walking: false, back: false, legYaw: 0, legYawT: 0, trackT: 0,
+    vs: 0, ws: 0, vx: 0, vz: 0, goOn: 0, turnOn: 0, rate: 0, curv: 0, walking: false, back: false, legYaw: 0, legYawT: 0, trackT: 0, restYaw: 0,
     settle: 1, settled: true, idleTime: 0, visualHip: null, lastDist: state.distance,
     prevAngle: pose.angle, prevX: state.x, prevZ: state.z, inited: true });
   gait.dir.set(Math.sin(pose.angle), 0, Math.cos(pose.angle));
@@ -1217,7 +1219,7 @@ function reinitGait() {
     const f = gait.feet[i];
     restSpot(i, 0, _gt);
     f.sole.set(_gt.x, 0, _gt.z); f.yaw = _gt.y;
-    f.pitch = 0; f.mode = 'stance'; f.q = 0; f.landPitch = 0; f.fromPitch = 0;
+    f.pitch = 0; f.mode = 'stance'; f.q = 0; f.q0 = 0; f.landPitch = 0; f.fromPitch = 0;
     f.from.copy(f.sole); f.fromYaw = f.yaw;
     f.visual = { sole: f.sole.clone(), yaw: f.yaw, pitch: 0 };
   }
@@ -1266,22 +1268,43 @@ function updateGait(dt) {
   gait.idleTime = v < 0.02 ? gait.idleTime + dt : 0;
 
   // куда идут ноги относительно корпуса
-  if (state.speed < -0.02) gait.back = true;
-  else if (state.speed > 0.02 || Math.abs(w) > 0.2) gait.back = false;
-  const moving = gait.vs > (gait.walking ? 0.06 : 0.09);
-  let want = 0;
+  const moving = gait.vs > (gait.walking ? 0.06 : Math.abs(gait.restYaw) > 0.3 && state.speed ? 0.22 : 0.09);
+  let want = 0, track = 0, flip = false;
   if (v > 0.05) {
-    gait.dir.lerp(_gt.copy(_gv).normalize(), 1 - Math.exp(-12 * dt)).normalize();
+    _gt.copy(_gv).normalize();
+    if (gait.walking && _gt.dot(gait.dir) > -0.3) gait.dir.lerp(_gt, 1 - Math.exp(-12 * dt)).normalize();
+    else {
+      gait.dir.copy(_gt);
+      // развернулись посреди шага: маховая продолжает с того места, где она сейчас
+      for (const f of gait.feet) if (gait.walking && f.mode === 'swing') {
+        f.from.copy(f.sole); f.fromYaw = f.yaw; f.q0 = Math.min(f.q, 0.6); f.fresh = true;
+      }
+      gait.curv = 0; flip = true;
+    }
+    // Лицом или спиной вперёд. На развороте в обратную сторону таз не
+    // перекручиваем: человек просто отшагивает назад, как шёл.
+    const rel = normAngle(Math.atan2(_gt.x, _gt.z) - pose.angle);
+    if (state.speed < -0.02) gait.back = true;
+    else if (state.speed > 0.02) gait.back = false;
+    else if (Math.abs(gait.legYaw) > 0.35) gait.back = rel * gait.legYaw < 0;
+    else if (!gait.walking) gait.back = false;
   }
   if (moving) {
     want = normAngle(Math.atan2(gait.dir.x, gait.dir.z) + (gait.back ? Math.PI : 0) - pose.angle);
-    // смена направления на ходу: через спину ноги не выкручиваем
-    gait.trackT = Math.abs(want) > 2.2 ? 0 : want;
-    want = Math.abs(want) > 2.2 ? 0 : THREE.MathUtils.clamp(want, -LEG_TWIST, LEG_TWIST);
+    if (Math.abs(want) > 2.2) want = 0;
+    track = want;
+    want = THREE.MathUtils.clamp(want, -LEG_TWIST, LEG_TWIST);
   }
-  const lt = 1 - Math.exp(-7 * dt);
+  // колеи поворачиваются постепенно, вслед за шагами
+  if (!gait.walking || flip || state.speed > 0.7) gait.trackT = track;
+  else gait.trackT += THREE.MathUtils.clamp(track - gait.trackT, -TRACK_RATE * dt, TRACK_RATE * dt);
+  if (gait.walking) want = THREE.MathUtils.clamp(gait.trackT, -LEG_TWIST, LEG_TWIST);
   gait.legYawT = want;
-  gait.legYaw += (want - gait.legYaw) * lt;
+  // таз ведут стопы: он поворачивается по мере того, как они переступают,
+  // иначе бёдра перекручиваются раньше ног и те проходят друг сквозь друга
+  let follow = 0;
+  for (const f of gait.feet) follow += normAngle(f.yaw - pose.angle) / 2;
+  gait.legYaw += (THREE.MathUtils.clamp(follow, -LEG_TWIST, LEG_TWIST) - gait.legYaw) * (1 - Math.exp(-16 * dt));
 
   const feet = gait.feet;
   if (moving) {
@@ -1290,7 +1313,9 @@ function updateGait(dt) {
       // первой шагает нога, которая сейчас позади по ходу движения
       gait.walking = true;
       const along = f => (f.sole.x - cx) * gait.dir.x + (f.sole.z - cz) * gait.dir.z;
-      let first = along(feet[0]) <= along(feet[1]) + IDLE_TOL ? 0 : 1;   // стояли ровно — с одной и той же
+      let first = along(feet[0]) <= along(feet[1]) + 0.07 ? 0 : 1;   // стояли ровно — с одной и той же
+      // вбок начинаем ногой, которая ближе к той стороне: другой пришлось бы перешагивать
+      if (Math.abs(gait.trackT) > 0.6) first = gait.trackT > 0 ? 1 : 0;
       if (feet[0].mode === 'swing') first = 0; else if (feet[1].mode === 'swing') first = 1;
       gait.cyc = STANCE + (feet[first].mode === 'swing' ? feet[first].q * (1 - STANCE) : 0) + (first ? 0.5 : 0);
     }
@@ -1298,8 +1323,8 @@ function updateGait(dt) {
     let rate = Math.max(gait.vs / (2 * gait.L), 0.5);     // циклов (два шага) в секунду
     // после резкой смены направления опорная стопа остаётся далеко — шагаем быстрее
     let lag = 0;
-    for (const f of feet) if (f.mode === 'stance') lag = Math.max(lag, Math.hypot(f.sole.x - cx, f.sole.z - cz) - STANCE * gait.L - 0.1);
-    rate *= 1 + Math.min(3, lag * 25);
+    for (const f of feet) if (f.mode === 'stance') lag = Math.max(lag, Math.hypot(f.sole.x - cx, f.sole.z - cz) - STANCE * gait.L - 0.12);
+    rate *= 1 + Math.min(1.6, lag * 12);
     gait.rate = gait.rate ? gait.rate + (rate - gait.rate) * (1 - Math.exp(-14 * dt)) : rate;
     rate = gait.rate;
     gait.cyc = (gait.cyc + rate * dt) % 1;
@@ -1313,6 +1338,7 @@ function updateGait(dt) {
         f.q = q;
         const left = (1 - q) * (1 - STANCE) / rate;
         restSpot(i, left + STANCE / 2 / rate, _gt);
+        dontCross(f, feet[1 - i], i === 0 ? -1 : 1, _gt);
         swingFoot(f, q, _gt, dt, (gait.back ? 0.045 : 0.03) + 0.035 * kp);
         keepApart(f, feet[1 - i]);
         const land = gait.back ? 0.30 * kp : -0.30 * kp;  // вперёд — на пятку, назад — на носок
@@ -1328,6 +1354,8 @@ function updateGait(dt) {
     }
   } else {
     // остановка: доносим начатый шаг и приставляем вторую ногу, без скольжения стоп
+    // собираем ноги под тазом так, как он повёрнут, и лишь потом встаём ровно
+    if (gait.walking) gait.restYaw = gait.legYaw;
     gait.walking = false; gait.rate = 0;
     let busy = false;
     for (let i = 0; i < 2; i++) {
@@ -1349,6 +1377,7 @@ function updateGait(dt) {
         if (e > err) { err = e; far = i; }
       }
       if (far >= 0) { liftFoot(feet[far]); busy = true; }
+      else if (gait.restYaw) { gait.restYaw = 0; busy = true; }
     }
     gait.settled = !busy;
     gait.settle = busy ? 0 : 1;
@@ -1358,9 +1387,10 @@ function updateGait(dt) {
   gait.prevX = state.x; gait.prevZ = state.z;
 }
 const STANCE = 0.60;      // доля цикла на опоре: 10% цикла обе стопы на земле
+const TRACK_RATE = 3.5;   // рад/с: как быстро ноги меняют направление на ходу
 const LEG_TWIST = 0.95;   // предел разворота таза относительно плеч, рад (~54°)
 const IDLE_T = 0.26;      // длительность приставного шага при остановке, с
-const IDLE_TOL = 0.07;    // меньшую разницу стоя не исправляем, м
+const IDLE_TOL = 0.03;    // меньшую разницу стоя не исправляем, м
 // длина шага растёт со скоростью: 1.3 м/с → 0.66 м, около двух шагов в секунду
 function strideFor(v) { return THREE.MathUtils.clamp(0.26 + 0.31 * v, 0.28, 0.76); }
 // стопы не проходят друг сквозь друга, даже если повернули посреди шага
@@ -1370,8 +1400,22 @@ function keepApart(f, other) {
   const k = 0.09 * (1 - (d / 0.17) ** 2) ** 2 / Math.hypot(d, 0.05);   // мягко, без толчка
   f.sole.x += dx * k; f.sole.z += dz * k;
 }
+// Опорная стопа стоит на нашей колее (повернули посреди шага): не перешагиваем её
+// насквозь, а приставляем ногу рядом. Следующей уйдёт вперёд уже та, другая.
+function dontCross(f, other, side, to) {
+  const tr = pose.angle + gait.trackT, sg = gait.back ? -1 : 1;
+  const nx = Math.sin(tr) * sg, nz = Math.cos(tr) * sg, px = Math.cos(tr) * side, pz = -Math.sin(tr) * side;
+  const dx = f.sole.x - other.sole.x, dz = f.sole.z - other.sole.z;
+  const tx = to.x - other.sole.x, tz = to.z - other.sole.z;
+  if (dx * nx + dz * nz > 0 || dx * px + dz * pz > 0.08) return;   // уже впереди или сбоку — путь свободен
+  // та нога сама отстала от тела — ждать её нельзя, проходим
+  const [bx, bz] = charWorldXZ();
+  if ((other.sole.x - bx) * nx + (other.sole.z - bz) * nz < -0.24) return;
+  const over = tx * nx + tz * nz + 0.13;
+  if (over > 0) { to.x -= nx * over; to.z -= nz * over; }
+}
 function liftFoot(f) {
-  f.mode = 'swing'; f.q = 0; f.fresh = true; gait.steps++;
+  f.mode = 'swing'; f.q = 0; f.q0 = 0; f.fresh = true; gait.steps++;
   f.from.copy(f.sole); f.fromYaw = f.yaw; f.fromPitch = f.pitch;
 }
 function swingFoot(f, q, aim, dt, clear) {
@@ -1380,9 +1424,13 @@ function swingFoot(f, q, aim, dt, clear) {
   f.to.x += (aim.x - f.to.x) * kt; f.to.z += (aim.z - f.to.z) * kt;
   f.toYaw += normAngle(aim.y - f.toYaw) * kt; f.fresh = false;
   const to = f.to, yaw = f.toYaw;
-  const e = smooth01(q), a = Math.sin(Math.PI * q);
-  f.sole.x = f.from.x + (to.x - f.from.x) * e;
-  f.sole.z = f.from.z + (to.z - f.from.z) * e;
+  const qn = THREE.MathUtils.clamp((q - f.q0) / (0.93 - f.q0), 0, 1);   // касаемся земли уже без хода
+  const e = smooth01(qn), a = Math.sin(Math.PI * q);
+  // сначала на свою колею, потом вперёд: маховая обходит опорную, а не проходит сквозь
+  const side = smooth01(qn * 1.9), tr = pose.angle + gait.trackT, fx = Math.sin(tr), fz = Math.cos(tr);
+  const mx = to.x - f.from.x, mz = to.z - f.from.z, along = mx * fx + mz * fz;
+  f.sole.x = f.from.x + along * fx * e + (mx - along * fx) * side;
+  f.sole.z = f.from.z + along * fz * e + (mz - along * fz) * side;
   // человек идёт по дуге — и стопа летит по дуге вокруг того же центра,
   // иначе по хорде она задевает опорную ногу
   const bend = smooth01((Math.abs(gait.curv) - 0.1) / 0.6);
@@ -1391,7 +1439,7 @@ function swingFoot(f, q, aim, dt, clear) {
     const [px, pz] = charWorldXZ();
     const ox = px + gait.dir.z * vw, oz = pz - gait.dir.x * vw;
     const ax = f.from.x - ox, az = f.from.z - oz, bx = to.x - ox, bz = to.z - oz;
-    const ra = Math.hypot(ax, az), r = ra + (Math.hypot(bx, bz) - ra) * e;
+    const ra = Math.hypot(ax, az), r = ra + (Math.hypot(bx, bz) - ra) * side;
     const ta = Math.atan2(ax, az), t = ta + normAngle(Math.atan2(bx, bz) - ta) * e;
     f.sole.x += (ox + Math.sin(t) * r - f.sole.x) * bend;
     f.sole.z += (oz + Math.cos(t) * r - f.sole.z) * bend;
@@ -1410,12 +1458,13 @@ function restSpot(i, t, out) {
   const mid = gait.ws * tw / 2, cm = Math.cos(mid), sm = Math.sin(mid);
   const mx = state.x + (gait.vx * cm + gait.vz * sm) * tm;
   const mz = state.z + (-gait.vx * sm + gait.vz * cm) * tm;
-  const h = pose.angle + gait.ws * tw, a = h + (t > 0 ? gait.legYawT : gait.legYaw);
+  const h = pose.angle + gait.ws * tw, a = h + (t > 0 ? THREE.MathUtils.clamp(gait.trackT, -LEG_TWIST, LEG_TWIST) : gait.restYaw);
   const bx = mx - Math.sin(h) * CHAR_BACK, bz = mz - Math.cos(h) * CHAR_BACK;
   // ширина следа — поперёк пути, а не поперёк таза: две параллельные колеи
   const tr = t > 0 ? h + gait.trackT : a;
-  out.x = bx + 0.09 * side * Math.cos(tr) + 0.02 * Math.sin(tr);
-  out.z = bz - 0.09 * side * Math.sin(tr) + 0.02 * Math.cos(tr);
+  const wide = 0.09 + 0.02 * Math.min(1, Math.abs(gait.trackT)) * (t > 0 ? 1 : 0);   // боком — чуть шире
+  out.x = bx + wide * side * Math.cos(tr) + 0.02 * Math.sin(tr);
+  out.z = bz - wide * side * Math.sin(tr) + 0.02 * Math.cos(tr);
   out.y = a + 0.09 * side;
   return out;
 }
@@ -1846,7 +1895,12 @@ function physicsStep(dt) {
   const running = motor.on && motor.crank <= 0;   // нож — только на работающем
   // катить косилку можно и с заглушённым двигателем (толкаем), просто без среза
   const canMove = !transitionBusy;
-  const target = canMove ? (keys.up ? MAX_SPEED : (keys.down ? REV_SPEED : 0)) : 0;
+  // после разворота сначала ставим ноги прямо (не дольше 0.4 с), потом толкаем
+  if (gait.settled || Math.abs(gait.legYaw) < 0.35) driveHold = 0;
+  else if (pivotW !== 0) driveHold = 0.4;
+  else driveHold = Math.max(0, driveHold - dt);
+  const go = canMove && !driveHold;
+  const target = go ? (keys.up ? MAX_SPEED : (keys.down ? REV_SPEED : 0)) : 0;
   const acc = target > state.speed ? 1.2 : 2.5;   // разгон / торможение, м/с²
   const v0 = state.speed;
   state.speed += THREE.MathUtils.clamp(target - state.speed, -acc * dt, acc * dt);
@@ -1858,7 +1912,9 @@ function physicsStep(dt) {
   // разворот на месте: без up/down и на стоянке косилка крутит heading на месте
   // (позиция не меняется), фигура позади рукоятки идёт по дуге вокруг центра
   const pivotFree = !keys.up && !keys.down && state.speed === 0;
-  const pivotAim = pivotFree ? steer * PIVOT_RATE : 0;
+  // после хода сначала собираем ноги под собой (не дольше 0.35 с), потом обходим косилку
+  if (state.speed !== 0) pivotHold = 0.35; else pivotHold = gait.settled ? 0 : Math.max(0, pivotHold - dt);
+  const pivotAim = pivotFree && !pivotHold ? steer * PIVOT_RATE : 0;
   pivotW += THREE.MathUtils.clamp(pivotAim - pivotW, -PIVOT_ACC * dt, PIVOT_ACC * dt);
   const pivotNow = pivotFree && pivotW !== 0;
   if (pivotNow) {
@@ -1868,7 +1924,7 @@ function physicsStep(dt) {
     state.heading += pivotW * dt;
     state.x = px + Math.sin(state.heading) * PIVOT_OFF;
     state.z = pz + Math.cos(state.heading) * PIVOT_OFF;
-  } else {
+  } else if (!pivotFree) {
     const sf = 0.35 + 0.65 * Math.min(Math.abs(state.speed) / MAX_SPEED, 1);
     state.heading += steer * TURN_RATE * sf * dt * Math.sign(state.speed || 1);
   }
