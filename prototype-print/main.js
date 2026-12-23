@@ -58,9 +58,7 @@ const OFF_LAWN_M = 2.4;
 // поэтому знаменатель прогресса — весь газон (углы скруглены вылетом ножа).
 const BORDER = 0.0;
 const BLADE_REACH = BLADE_OFF + BLADE_W / 2;              // 0.35 м вылет ножа
-// кромка газона — скруглённый прямоугольник с этим радиусом: ровно та форма,
-// которую описывает нож, поэтому в углах не остаётся недосягаемой травы
-const GRASS_R = BLADE_REACH;
+const GRASS_R = 0.05;   // углы прямые: вокруг газона есть отступ, нож заходит за край
 const LAWN_DROP = 0.045;   // газон лежит ниже плитки — вырез в мощении
 // габариты: манекен в 1.02 м позади центра косилки, радиус фигуры 0.30 м
 const CHAR_BACK = 1.02, CHAR_R = 0.30;
@@ -2025,6 +2023,7 @@ function syncVisuals(dt) {
     camera.lookAt(sx, MOTION_LAB ? 0.83 : 0.7, sz);
   }
   updateCrownFade(dt);   // кроны не должны прятать манекен
+  if (SCENERY_ON) print.seeU.value.set(state.x, state.z);   // забор рядом просвечивает
   updateStandFade(dt);   // и трибуны со стороны камеры — тоже
   if (SCENERY_ON) scenery.update(dt, camTarget, state, fadeCrowns, motionPreference.matches);   // F22 DESIGN
 }
@@ -2071,7 +2070,7 @@ function flatMat(hex, shHex, surface = 0) {
         #if SURFACE == 1
           col = concreteAt(vWorld.xz, sh);
         #else
-${SCENERY_ON ? 'col = grain(col, brush(vWorld.xz));' : `
+${SCENERY_ON ? `col = grain(col, brush(vWorld.xz));${surface === 2 ? ' col = pebbles(col, vWorld.xz);' : ''}` : `
           vec2 p = vWorld.xz;
           float fine = surfaceNoise(p * 65.0);
           col += 0.025 * surfaceNoise(p * 3.2) + 0.05 * fine;
@@ -2324,7 +2323,7 @@ const matAsphalt = flatMat(SCENERY_ON ? 0xd0c48a : 0x7b8378, 0x4f5a52, SCENERY_O
 const matRoadDash = flatMat(0xf6ecc8, 0x5b9686);
 const matGarden = flatMat(0xb6cf34, 0x2f7d33);   // подстриженная трава вне газона
 const matConcrete = flatMat(0xd9d4c5, 0x8f8a78, 1);  // холодный светло-серый бетон (F9a)
-const matGravel = flatMat(0xc7b78b, 0x8b7d5c, 2);    // гравийная отсыпка
+const matGravel = flatMat(SCENERY_ON ? 0xe6d596 : 0xc7b78b, 0x8b7d5c, 2);    // гравийная отсыпка
 const matSeat = toon(0xd9cfb2);      // трибуна: ряд
 const matSeatDark = toon(0xc4b998);  // трибуна: чётный ряд
 const matNet = new THREE.MeshBasicMaterial({ color: 0xfef4b9, wireframe: true, transparent: true, opacity: 0.55 });
@@ -2893,6 +2892,7 @@ function propGravel(g, r) {
   m.rotation.x = -Math.PI / 2;
   m.position.set(r.x, 0.005, r.z);
   g.add(m);
+  if (SCENERY_ON) return;            // в печатном виде край держит сам цвет
   // бортик отсыпки
   for (const [w, d, dx, dz] of [[r.w + 0.1, 0.1, 0, -r.d / 2], [r.w + 0.1, 0.1, 0, r.d / 2],
                                 [0.1, r.d, -r.w / 2, 0], [0.1, r.d, r.w / 2, 0]]) {
@@ -3690,10 +3690,11 @@ function stadiumBoardPanels(P) {
 function propBoards(g, sink, P) {
   for (const b of stadiumBoardPanels(P)) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(b.w, P.boards.h, b.d),
-      new THREE.MeshBasicMaterial({ color: b.color }));
+      SCENERY_ON ? print.M.board : new THREE.MeshBasicMaterial({ color: b.color }));
     m.position.set(b.x, P.boards.h / 2, b.z);
     shadowSkip.push(m);
-    g.add(outlined(m));
+    if (SCENERY_ON) m.renderOrder = 6.5;   // у косилки щит просвечивает
+    g.add(SCENERY_ON ? m : outlined(m));
     shBox(sink, b.x, b.z, Math.max(b.w, 0.2), Math.max(b.d, 0.2), P.boards.h);
   }
 }
@@ -4715,9 +4716,9 @@ function buildProgressRegion() {
         const dx = Math.abs(x - L.x), dz = Math.abs(z - L.z);
         const hx = L.w / 2, hz = L.d / 2;
         if (dx > hx || dz > hz) continue;
-        if (dx > hx - BLADE_REACH && dz > hz - BLADE_REACH) {
-          const ex = dx - (hx - BLADE_REACH), ez = dz - (hz - BLADE_REACH);
-          if (ex * ex + ez * ez > BLADE_REACH * BLADE_REACH) continue;
+        if (dx > hx - GRASS_R && dz > hz - GRASS_R) {
+          const ex = dx - (hx - GRASS_R), ez = dz - (hz - GRASS_R);
+          if (ex * ex + ez * ez > GRASS_R * GRASS_R) continue;
         }
         inside = true;
         break;
@@ -5419,6 +5420,7 @@ window.__MOW = {
   openMenu, closeMenu,
   lawnDistance,
   checkLayout: layoutProblems,
+  penetration,
   scenery,   // F22 DESIGN
   renderer,
   scene,
