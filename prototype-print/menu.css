@@ -105,7 +105,7 @@ body:has(#menu:not(.hidden), #done.show) :is(#menuBtn,#touch,#hud-left) {visibil
   #done .card {display:grid; grid-template-columns:34% 1fr; width:min(580px,100%)}
   .finish-art {border:0; border-right:3px solid var(--pine)}
   #doneArt {height:100%; position:absolute; inset:0; object-position:15% center}
-  #doneArt:not([src$="small.svg"]) {object-position:center}
+  #doneArt:not([src$="small.webp"]) {object-position:center}
 }
 @media (prefers-reduced-motion:reduce) {
   #done, #done .card, #done button, #menu .gobtn {transition:none}

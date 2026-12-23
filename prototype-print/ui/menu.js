@@ -21,7 +21,7 @@ export function createMenuUI({ yards, getState, actions }) {
     const pick = document.createElement('button');
     pick.type = 'button'; pick.className = 'pick'; pick.dataset.act = 'pick';
     const img = document.createElement('img');
-    img.className = 'thumb'; img.src = `ui/art/${yard.key}.svg`; img.alt = '';
+    img.className = 'thumb'; img.src = `ui/art/${yard.key}.webp`; img.alt = '';
     img.addEventListener('error', () => { img.style.visibility = 'hidden'; });
     const text = document.createElement('span'); text.className = 'rowtext';
     const name = document.createElement('span'); name.className = 'rname'; name.textContent = yard.name;
@@ -158,7 +158,7 @@ export function createMenuUI({ yards, getState, actions }) {
   function showDone() {
     if (!doneEl) return;
     const s = getState(), yard = yards.find(y => y.id === s.plotIndex);
-    if (doneArt && yard) { doneArt.src = `ui/art/${yard.key}.svg`; doneArt.alt = ''; }
+    if (doneArt && yard) { doneArt.src = `ui/art/${yard.key}.webp`; doneArt.alt = ''; }
     if (doneName) doneName.textContent = yard?.name ?? s.plot.name;
     returnFocus = document.activeElement;
     doneEl.inert = false; doneEl.classList.add('show');
