@@ -62,7 +62,7 @@
     const card = byId.get(yard.id);
     if (!card) continue;
     document.getElementById('startPlots').appendChild(card);
-    card.querySelector('img').src = `ui/art/${yard.key}.svg`;
+    card.querySelector('img').src = `ui/art/${yard.key}.webp`;
     card.querySelector('.n').textContent = yard.name;
     card.querySelector('.m').textContent = yard.area;
   }

@@ -354,3 +354,7 @@ test('turning does not stall between walking and pivoting', () => {
   M.reset(); M.gaitRun(1.5, { left: true }, 10); M.gaitRun(0.3, {}, 1);
   assert.ok(Math.abs(M.gait.yawRate) < 0.05, 'после отпускания клавиши поворот останавливается сразу');
 });
+
+test('every yard has a clean layout', () => {
+  for (const i of [0, 1, 2, 3]) { M.setPlot(i); assert.deepEqual(M.checkLayout(), []); }
+});

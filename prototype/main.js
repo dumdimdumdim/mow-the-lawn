@@ -7,11 +7,15 @@ import { buildYards } from './data/yards.js';
 import { createCuttings } from './cuttings.js';
 import { createHUD } from './ui/hud.js';
 import { createMenuUI } from './ui/menu.js';
+import { createScenery } from './scenery.js';   // F22 DESIGN
+import { createPrint, PRINT_TINT, INK, printSurfaceGLSL, printShVert, printShFrag, looseOutline, inkHull, ragAttr, unitAttr, tagUnit, makeBrushTexture } from './print.js';   // F22 DESIGN
 import { createMowStore, layoutKey } from './mow-store.js';
 
 // отладочные клавиши (1/2/3 — переключение участков) только с ?debug в адресе
 const DEBUG = new URLSearchParams(location.search).has('debug');
 const MOTION_LAB = new URLSearchParams(location.search).has('motionLab');
+// F22 DESIGN: окружение в языке печати; ?scenery=0 — прежний вид для сравнения
+const SCENERY_ON = !MOTION_LAB && new URLSearchParams(location.search).get('scenery') !== '0';
 
 // GLSL/three ошибки рендера уходили только в console.error и терялись:
 // теперь они видны в window.__errs вместе с JS-ошибками
@@ -54,9 +58,7 @@ const OFF_LAWN_M = 2.4;
 // поэтому знаменатель прогресса — весь газон (углы скруглены вылетом ножа).
 const BORDER = 0.0;
 const BLADE_REACH = BLADE_OFF + BLADE_W / 2;              // 0.35 м вылет ножа
-// кромка газона — скруглённый прямоугольник с этим радиусом: ровно та форма,
-// которую описывает нож, поэтому в углах не остаётся недосягаемой травы
-const GRASS_R = BLADE_REACH;
+const GRASS_R = 0.05;   // углы прямые: вокруг газона есть отступ, нож заходит за край
 const LAWN_DROP = 0.045;   // газон лежит ниже плитки — вырез в мощении
 // габариты: манекен в 1.02 м позади центра косилки, радиус фигуры 0.30 м
 const CHAR_BACK = 1.02, CHAR_R = 0.30;
@@ -241,7 +243,7 @@ function addSuburbObstacles() {
   // кусты по кругу островной клумбы и сама клумба-островок (круг)
   for (const b of (P.beds || [])) {
     if (!isIslandBed(b)) continue;
-    OBSTACLES.push({ circle: true, x: b.x, z: b.z, r: b.r, pad: 0 });
+    OBSTACLES.push({ circle: true, x: b.x, z: b.z, r: SCENERY_ON ? b.r - 0.5 : b.r, pad: 0 });   // упираемся в кусты, а не в край клумбы
     for (const ib of islandBushes(b)) OBSTACLES.push({ circle: true, x: ib.x, z: ib.z, r: 0.72 * ib.s, pad: 0 });
   }
   if (P.mailbox) OBSTACLES.push({ x: P.mailbox.x, z: P.mailbox.z, w: 0.4, d: 0.3, pad: 0 });
@@ -291,6 +293,15 @@ function innerGarden() {
 function isIslandBed(b) { return !!(b.kind && /^island bed/.test(b.kind) && b.r); }
 function islandBushes(b) {
   const out = [];
+  // кусты по всей клумбе; у бортика голая полоса полметра, чтобы косилка заходила за край травы
+  if (SCENERY_ON) {
+    const R = b.r - 0.95;
+    for (const [n, r, a0] of [[1, 0, 0], [5, R * 0.52, 0.4], [10, R, 0.1]]) for (let i = 0; i < n; i++) {
+      const a = a0 + i / n * Math.PI * 2, k = (i * 7 + n) % 5 / 5;      // размер и место чуть гуляют, но всегда одинаково
+      out.push({ x: b.x + Math.cos(a) * (r - 0.06 * k), z: b.z + Math.sin(a) * (r - 0.06 * k), s: 0.56 + 0.12 * k });
+    }
+    return out;
+  }
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + 0.35;
     out.push({ x: b.x + Math.cos(a) * (b.r - 0.7), z: b.z + Math.sin(a) * (b.r - 0.7), s: 0.62 });
@@ -327,7 +338,7 @@ function menuZoneAt(x, z) {
 
 // солнце: единый фиксированный источник, ~48° над горизонтом → тень ≈ рост,
 // уходит вбок (-x, +z), в силуэте читаются голова, плечи и наклон к ручке
-const SUN = new THREE.Vector3(-0.55, 0.72, 0.55).normalize();
+const SUN = (SCENERY_ON ? new THREE.Vector3(-0.36, 0.52, 0.66) : new THREE.Vector3(-0.55, 0.72, 0.55)).normalize();   // F22 DESIGN: ниже и сбоку — длинные «пики»
 
 // ---------- рендерер / сцена / камера ----------
 // stencil:true — буфер трафарета нужен, чтобы тень фигуры ЗАМЕНЯЛА гребёнку
@@ -435,6 +446,7 @@ function configureMask(P) {
   if (maskCanvas.width !== W || maskCanvas.height !== H) {
     maskCanvas.width = W; maskCanvas.height = H;          // сбрасывает и контекст
     maskTex.dispose();                                    // новый размер — новое хранилище текстуры
+    maskTex.source = new THREE.Source(maskCanvas);        // даже если кто-то держит прежний источник
   }
   // край маски в 2 px не штампуем: за пределами маски шейдер растягивает краевой пиксель
   mctx.restore(); mctx.save();
@@ -522,13 +534,32 @@ function clearMask() {
   mctx.fillRect(0, 0, mask.W, mask.H);
   maskFullUpload();
 }
+// На стадионе пиксель маски — 4 см. Повторные штрихи canvas насыщали кромку до чёрно-белой,
+// и край читался лесенкой. Здесь пишем расстояние до следа ножа: порог 0.5 проходит ровно по линии.
+function stampSoft(ax, ay, bx, by, r) {
+  const pad = r + 3;
+  const x0 = Math.max(0, Math.floor(Math.min(ax, bx) - pad)), y0 = Math.max(0, Math.floor(Math.min(ay, by) - pad));
+  const w = Math.min(mask.W, Math.ceil(Math.max(ax, bx) + pad)) - x0, h = Math.min(mask.H, Math.ceil(Math.max(ay, by) + pad)) - y0;
+  if (w <= 0 || h <= 0) return;
+  const img = mctx.getImageData(x0, y0, w, h), px = img.data;
+  const dx = bx - ax, dy = by - ay, len2 = Math.max(1e-9, dx * dx + dy * dy);
+  for (let j = 0, k = 0; j < h; j++) for (let i = 0; i < w; i++, k += 4) {
+    const qx = x0 + i + 0.5 - ax, qy = y0 + j + 0.5 - ay;
+    const t = Math.min(1, Math.max(0, (qx * dx + qy * dy) / len2));
+    const v = Math.min(255, 127.5 + (r - Math.hypot(qx - dx * t, qy - dy * t)) * 63.75);
+    if (v > px[k]) px[k] = px[k + 1] = px[k + 2] = v;
+  }
+  mctx.putImageData(img, x0, y0);
+  markMaskDirty(x0, y0, x0 + w, y0 + h);
+}
 let lastStamp = null;
 function stampBlade(x0, z0, x1, z1) {
   lastStamp = { x0, z0, x1, z1 };
   const [a, b] = worldToMask(x0, z0);
   const [c, d] = worldToMask(x1, z1);
-  mctx.strokeStyle = '#fff';
   const lw = BLADE_W * mask.ppm;
+  if (mask.ppm < 40) { stampSoft(a, b, c, d, lw / 2); return; }
+  mctx.strokeStyle = '#fff';
   mctx.lineWidth = lw;
   mctx.lineCap = 'round';
   mctx.lineJoin = 'round';
@@ -608,7 +639,7 @@ function makeSurfaceNoise() {
   tex.needsUpdate = true;
   return tex;
 }
-const surfaceGLSL = /* glsl */`
+const surfaceGLSL = SCENERY_ON ? printSurfaceGLSL : /* glsl */`   
   uniform sampler2D uSurfaceNoise;
   float surfaceNoise(vec2 p) { return texture2D(uSurfaceNoise, p / 256.0).r - 0.5; }
   vec3 concreteAt(vec2 p, float shadow) {
@@ -626,7 +657,7 @@ const surfaceGLSL = /* glsl */`
   }
 `;
 const groundUniforms = {
-  uSurfaceNoise: { value: makeSurfaceNoise() },
+  uSurfaceNoise: { value: SCENERY_ON ? makeBrushTexture() : makeSurfaceNoise() },   // F22 DESIGN: одна запечённая кисть на всё
   uSuburb: { value: false },
   uMask: { value: maskTex },
   uMaskRect: { value: new THREE.Vector4(mask.minX, mask.maxZ, mask.sizeX, mask.sizeZ) },  // minX, maxZ, размер
@@ -892,6 +923,7 @@ const matOutline = new THREE.ShaderMaterial({
       #include <colorspace_fragment>
     }`,
 });
+if (SCENERY_ON) matOutline.vertexShader = looseOutline.vertexShader;   // F22 DESIGN: живая линия
 function outlined(mesh) { mesh.add(new THREE.Mesh(mesh.geometry, matOutline)); return mesh; }
 // контур для InstancedMesh: тот же приём, но через instanceMatrix
 const matOutlineInst = new THREE.ShaderMaterial({
@@ -2019,8 +2051,10 @@ function syncVisuals(dt) {
     camera.position.set(sx + Math.cos(h) * 6, 0.75 + camSide.up, sz - Math.sin(h) * 6);
     camera.lookAt(sx, MOTION_LAB ? 0.83 : 0.7, sz);
   }
+  updateBubble();        // забор и крона не закрывают косилку
   updateCrownFade(dt);   // кроны не должны прятать манекен
   updateStandFade(dt);   // и трибуны со стороны камеры — тоже
+  if (SCENERY_ON) scenery.update(dt, camTarget, state, fadeCrowns, motionPreference.matches);   // F22 DESIGN
 }
 
 // ---------- тротуар и штакетник (плашечный периметр постера) ----------
@@ -2035,6 +2069,7 @@ function flatMat(hex, shHex, surface = 0) {
       uShadow: groundUniforms.uShadow,
       uShadowMat: groundUniforms.uShadowMat,
       uSurfaceNoise: groundUniforms.uSurfaceNoise,
+      ...scenery.fadeUniforms,   // F22 DESIGN
       uCol: { value: new THREE.Vector3(c.r, c.g, c.b) },
       uSh: { value: new THREE.Vector3(s.r, s.g, s.b) },
     },
@@ -2053,6 +2088,7 @@ function flatMat(hex, shHex, surface = 0) {
       varying vec3 vWorld;
       ${surfaceGLSL}
       #define SURFACE ${surface}
+      ${SCENERY_ON ? scenery.fadeGLSL : ''}
       void main() {
         vec4 sp = uShadowMat * vec4(vWorld, 1.0);
         vec2 suv = sp.xy * 0.5 + 0.5;
@@ -2063,13 +2099,16 @@ function flatMat(hex, shHex, surface = 0) {
         #if SURFACE == 1
           col = concreteAt(vWorld.xz, sh);
         #else
+${SCENERY_ON ? `col = grain(col, brush(vWorld.xz));${surface === 2 ? ' col = pebbles(col, vWorld.xz);' : ''}` : `
           vec2 p = vWorld.xz;
           float fine = surfaceNoise(p * 65.0);
           col += 0.025 * surfaceNoise(p * 3.2) + 0.05 * fine;
           #if SURFACE == 2
             col += 0.065 * surfaceNoise(p * 26.0) + 0.08 * smoothstep(0.28, 0.46, fine);
           #endif
+`}
         #endif
+        ${SCENERY_ON ? 'col = toPaper(col, vWorld.xz, brush(vWorld.xz));' : ''}   // F22 DESIGN
         gl_FragColor = vec4(pow(max(col, 0.0), vec3(2.2)), 1.0);
         #include <colorspace_fragment>
       }`,
@@ -2077,11 +2116,13 @@ function flatMat(hex, shHex, surface = 0) {
 }
 // штакетник с заострёнными верхушками: геометрия одна, инстансы — по периметру участка
 const picketShape = new THREE.Shape();
-picketShape.moveTo(-0.07, 0);
-picketShape.lineTo(0.07, 0);
-picketShape.lineTo(0.07, 0.72);
-picketShape.lineTo(0, 0.86);
-picketShape.lineTo(-0.07, 0.72);
+// F22 DESIGN: широкая светлая штакетина, почти вплотную
+const PK = SCENERY_ON ? { w: 0.125, h0: 0.74, h: 0.98, step: 0.285 } : { w: 0.07, h0: 0.72, h: 0.86, step: 0.36 };
+picketShape.moveTo(-PK.w, 0);
+picketShape.lineTo(PK.w, 0);
+picketShape.lineTo(PK.w, PK.h0);
+picketShape.lineTo(0, PK.h);
+picketShape.lineTo(-PK.w, PK.h0);
 picketShape.closePath();
 const picketGeo = new THREE.ExtrudeGeometry(picketShape, { depth: 0.045, bevelEnabled: false });
 picketGeo.translate(0, 0, -0.0225);
@@ -2094,8 +2135,8 @@ const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Eul
 // один merged-меш = 1 draw call, забор и рейки в проходе тени не участвуют.
 // Multiply-затемнение подложки: результат = dst * mix(1, tint, alpha).
 // Цвета сразу в sRGB (кадровый буфер sRGB-кодирован), без colorspace_fragment.
-const SH_TINT = new THREE.Vector3(0.56, 0.62, 0.74); // тень темнит и чуть охлаждает (F9a)
-const SH_ALPHA = 0.62;                               // сила затемнения (F9a)
+const SH_TINT = SCENERY_ON ? new THREE.Vector3(...PRINT_TINT) : new THREE.Vector3(0.56, 0.62, 0.74); // тень темнит и чуть охлаждает (F9a)
+const SH_ALPHA = SCENERY_ON ? 1 : 0.62;                               // сила затемнения (F9a)
 const shBlend = {
   transparent: true,
   blending: THREE.CustomBlending,
@@ -2104,19 +2145,40 @@ const shBlend = {
   blendEquation: THREE.AddEquation,
   depthTest: true, depthWrite: false,
 };
-const shFrag = /* glsl */`
+// F22 DESIGN: тень читает маску среза — скошенное видно и в тени
+const shadowUniforms = SCENERY_ON ? { uSurfaceNoise: groundUniforms.uSurfaceNoise, uMask: groundUniforms.uMask, uMaskRect: groundUniforms.uMaskRect, uLawn: groundUniforms.uLawn, uLawnCount: groundUniforms.uLawnCount, uLine: { value: null }, uBubA: { value: null }, uBubB: { value: null } } : {};
+const shFrag = SCENERY_ON ? printShFrag : /* glsl */`
   uniform vec3 uTint; uniform float uAlpha;
   void main() { gl_FragColor = vec4(uTint * uAlpha, uAlpha); }`;
-const shVert = /* glsl */`
+const shVert = SCENERY_ON ? printShVert : /* glsl */`
   void main() { gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }`;
 const shOff = new THREE.Vector2(-SUN.x / SUN.y, -SUN.z / SUN.y);
+// ==== F22 DESIGN ====
+// Мир за забором, приметы жизни, облака и птицы. ?scenery=0 — вид без них (сравнение).
+const matPropShadowBase = new THREE.ShaderMaterial({
+  uniforms: { uTint: { value: SH_TINT }, uAlpha: { value: SH_ALPHA }, ...shadowUniforms },
+  vertexShader: shVert, fragmentShader: shFrag, side: THREE.DoubleSide, ...shBlend,
+  stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc,
+  stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.ReplaceStencilOp,
+});
+const print = createPrint({ SUN, noise: groundUniforms.uSurfaceNoise });
+if (SCENERY_ON) { shadowUniforms.uLine.value = print.lineU.value; shadowUniforms.uBubA.value = print.bubA.value; shadowUniforms.uBubB.value = print.bubB.value; }
+const scenery = createScenery({
+  print, INK, printShFrag, ragAttr, shadowUniforms,
+  scene, SUN, shOff, gradTex, matOutline, shBlend, groundUniforms, surfaceGLSL, picketGeo,
+  matPropShadow: matPropShadowBase, enabled: SCENERY_ON,
+  shBox, shDisc, propFlat, flatMat, neighborParts, stadiumBoardPanels,
+  hipRoofGeo, sideGableRoofGeo, frontGableRoofGeo,
+  get matGravel() { return matGravel; }, get matGarden() { return matGarden; },
+});
+// ==== /F22 DESIGN ====
 
 // ---------- дворик: тротуар, штакетник, тень штакетника ----------
 // Пересобирается при смене участка (у каждого свой размер газона).
 const matSidewalk = flatMat(0xfdefb1, 0x5b9686);
 // тень штакетника общая для всех участков: tint/alpha и трафарет одинаковые
 const matFenceShadow = new THREE.ShaderMaterial({
-  uniforms: { uTint: { value: SH_TINT }, uAlpha: { value: SH_ALPHA } },
+  uniforms: { uTint: { value: SH_TINT }, uAlpha: { value: SH_ALPHA }, ...shadowUniforms },
   vertexShader: shVert,
   fragmentShader: shFrag,
   side: THREE.DoubleSide, // полосы реек и зубцы имеют разный winding — не отсекать обратные грани
@@ -2140,6 +2202,7 @@ matFenceShadow.transparent = true;
 matFenceShadow.blending = THREE.CustomBlending;
 // тени предметов — те же настройки, что у тени фигуры (multiply, тот же tint/alpha)
 const matPropShadow = matFenceShadow.clone();
+Object.assign(matPropShadow.uniforms, shadowUniforms);   // clone() копирует и текстуру маски: копия держала старый участок в видеопамяти
 matPropShadow.uniforms.uAlpha.value = SH_ALPHA;
 
 let yardGroup = null;
@@ -2286,17 +2349,19 @@ matSoil.map = textureSoil;
 const matOpening = new THREE.MeshBasicMaterial({ color: 0x2a241d });   // тёмный проём открытого гаража
 const matRoofOut = toon(0x7f8c74);   // крыша хозпостройки: серо-зелёная, не как дом
 const matRidgeOut = toon(0x68755e);  // её конёк
-const matAsphalt = flatMat(0x7b8378, 0x4f5a52, 2);
+if (SCENERY_ON) print.reinkFigure(mowerRoot, { matShirt, avatarShirt, matPants, avatarPants, matSkin, matInk, matRed, matRedDark, matWhite, engineMetal, matOutline });   // F22 DESIGN
+const matAsphalt = flatMat(SCENERY_ON ? 0xd0c48a : 0x7b8378, 0x4f5a52, SCENERY_ON ? 0 : 2);   // F22 DESIGN: светлее, не тянет угол кадра
 const matRoadDash = flatMat(0xf6ecc8, 0x5b9686);
+const matTurf = flatMat(0x62a02f, 0x2f7d33);     // трава вокруг поля стадиона: её не косят, она темнее
 const matGarden = flatMat(0xb6cf34, 0x2f7d33);   // подстриженная трава вне газона
 const matConcrete = flatMat(0xd9d4c5, 0x8f8a78, 1);  // холодный светло-серый бетон (F9a)
-const matGravel = flatMat(0xc7b78b, 0x8b7d5c, 2);    // гравийная отсыпка
+const matGravel = flatMat(SCENERY_ON ? 0xe6d596 : 0xc7b78b, 0x8b7d5c, 2);    // гравийная отсыпка
 const matSeat = toon(0xd9cfb2);      // трибуна: ряд
 const matSeatDark = toon(0xc4b998);  // трибуна: чётный ряд
 const matNet = new THREE.MeshBasicMaterial({ color: 0xfef4b9, wireframe: true, transparent: true, opacity: 0.55 });
 const matLines = new THREE.MeshBasicMaterial({ map: null, transparent: true, depthWrite: false, opacity: 0.95 });
 // бледные копии участков у соседей: заливка = цвет фона, контур серый
-const matGhostFill = new THREE.MeshBasicMaterial({ color: 0xfdefb1 });
+const matGhostFill = SCENERY_ON ? flatMat(INK.paper, 0, 1) : new THREE.MeshBasicMaterial({ color: 0xfdefb1 });
 const matGhostPicket = new THREE.MeshBasicMaterial({ color: 0xd6cfb6 });  // забор-призрак
 // соседи-контуры: линии карандашом по фону, у домов через улицу — светлее
 const matGhostNearLine = new THREE.LineBasicMaterial({ color: 0xb9ad8c });
@@ -2334,11 +2399,13 @@ function shBox(sink, x, z, w, d, h, yaw = 0, h0 = 0) {
   const shifted = (hh) => base.map(([px, pz]) => [px + shOff.x * hh, pz + shOff.y * hh]);
   // тень объёма от нижней высоты h0 до h (ящик на ножке даёт два пятна)
   const hull = fsHull(shifted(h0).concat(shifted(h)));
+  if (SCENERY_ON) { inkHull(sink, hull); return; }   // F22 DESIGN
   for (let i = 1; i < hull.length - 1; i++) sink.push(hull[0], hull[i], hull[i + 1]);
 }
 // Проецируем каждую часть кроны при сборке участка. Параллакс камеры
 // не двигает тень. Перекрытия убирает общий трафарет теней.
 function crownShadow(sink, crown) {
+  if (SCENERY_ON) { scenery.crownShadow(sink, crown); return; }   // F22 DESIGN: одно спокойное пятно
   crown.updateWorldMatrix(true, false);
   const pos = crown.geometry.attributes.position;
   const point = new THREE.Vector3(), projected = [];
@@ -2352,6 +2419,7 @@ function crownShadow(sink, crown) {
 
 function shDisc(sink, x, z, r, h = 0, n = 16) {
   const ox = x + shOff.x * h, oz = z + shOff.y * h;
+  if (SCENERY_ON) { inkHull(sink, Array.from({ length: n }, (_, i) => [ox + Math.cos(i / n * Math.PI * 2) * r, oz + Math.sin(i / n * Math.PI * 2) * r])); return; }
   for (let i = 0; i < n; i++) {
     const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
     sink.push([ox, oz], [ox + Math.cos(a0) * r, oz + Math.sin(a0) * r], [ox + Math.cos(a1) * r, oz + Math.sin(a1) * r]);
@@ -2489,6 +2557,12 @@ function propHouse(g, sink, { x, z, w = 7.2, d = 5.4, h = 3.0, roofH = 1.9, yaw 
     chim.position.set(w * 0.28, h + roofH * 0.62, -d * 0.18);
     grp.add(outlined(chim));
   }
+  // цоколь: отделяет стену от дорожки — они одного бумажного цвета
+  if (SCENERY_ON && facade) {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(w + 0.35, 0.42, d + 0.35), print.M.plinth);
+    base.position.y = 0.21;
+    grp.add(base);
+  }
   // межэтажный пояс у двухэтажного дома
   const floorH = h / floors;
   if (floors > 1) for (let f = 1; f < floors; f++) {
@@ -2512,7 +2586,7 @@ function propHouse(g, sink, { x, z, w = 7.2, d = 5.4, h = 3.0, roofH = 1.9, yaw 
     const knob = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), matInk);
     knob.position.set(dx + 0.38, 1.05, d / 2 + 0.25);
     grp.add(knob);
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.12, 0.3), matConcrete);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(SCENERY_ON ? 1.1 : 1.2, 0.12, 0.3), matConcrete);   // уже ступеней: боковины не совпадают
     sill.position.set(dx, 0.06, d / 2 + 0.26);
     grp.add(outlined(sill));
     for (let f = 0; f < floors; f++) {
@@ -2607,6 +2681,25 @@ function fadeProbes() {
 }
 const FADE_RANGE = 1.6;   // радиус детекции кроны и трибуны ×1.6
 
+// ---------- «пузырь» вокруг косилки ----------
+// Всё непрозрачно и стоит на месте. Там, где забор (или крона) закрывает косилку и человека,
+// его срезает пузырь: от досок остаётся низ, в кроне — окно. Пузырь едет вместе с косилкой,
+// поэтому за спиной забор сразу целый. Состояния и таймеров нет.
+function fenceLines() {
+  if (plot.kind === 'stadium') {
+    const near = stadiumBoardPanels(plot);
+    return { front: Math.max(...near.map(b => b.z)), right: Math.max(...near.map(b => b.x)) };
+  }
+  return { front: plot.front_fence ? plot.front_fence.z : 1e4, right: plot.w / 2 };
+}
+function updateBubble() {
+  if (!SCENERY_ON) return;
+  const [cx, cz] = charWorldXZ(), L = fenceLines();
+  print.lineU.value.set(L.front, L.right);
+  print.bubA.value.set(state.x, 0.2, state.z);
+  print.bubB.value.set(cx, 1.2, cz);
+}
+
 function updateCrownFade(dt) {
   if (!fadeCrowns.length) return;
   camera.updateMatrixWorld();          // и matrixWorldInverse для project()
@@ -2644,7 +2737,7 @@ function updateCrownFade(dt) {
     }
   }
   for (const c of fadeCrowns) {
-    const want = c.tree.fade ? CROWN_ALPHA : 1;
+    const want = c.tree.fade && !SCENERY_ON ? CROWN_ALPHA : 1;   // печатная крона не гаснет, в ней окно
     if (c.op !== want) {
       c.op = want < c.op ? Math.max(want, c.op - step) : Math.min(want, c.op + step);
       for (const mat of (c.emat ? [c.mat, c.emat] : [c.mat])) {
@@ -2856,6 +2949,7 @@ function propGravel(g, r) {
   m.rotation.x = -Math.PI / 2;
   m.position.set(r.x, 0.005, r.z);
   g.add(m);
+  if (SCENERY_ON) return;            // в печатном виде край держит сам цвет
   // бортик отсыпки
   for (const [w, d, dx, dz] of [[r.w + 0.1, 0.1, 0, -r.d / 2], [r.w + 0.1, 0.1, 0, r.d / 2],
                                 [0.1, r.d, -r.w / 2, 0], [0.1, r.d, r.w / 2, 0]]) {
@@ -2995,7 +3089,7 @@ function propVeranda(g, sink, { x, z, w, d, steps_x = x, steps_w = 1.4, railing 
     shBox(sink, px, pz, sw, sd, hh);
   }
   g.add(grp);
-  shBox(sink, x, z, w, d + 0.6, ROOF_Y + 0.1);
+  shBox(sink, x, z, w, SCENERY_ON ? d : d + 0.6, ROOF_Y + 0.1);   // без тёмной каймы на газоне перед верандой
   return grp;
 }
 
@@ -3287,11 +3381,11 @@ function buildSuburb(g, sink) {
   }
   // лунки и клумбы: диск мульчи и тонкое кольцо-бортик
   for (const h of (P.holes || [])) {
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(h.r, 40), matSoil);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(h.r, 96), matSoil);
     disc.rotation.x = -Math.PI / 2;
     disc.position.set(h.x, 0.0065, h.z);
     g.add(disc);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(h.r, h.r + 0.06, 40), matKerb);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(h.r, h.r + 0.06, 96), matKerb);
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(h.x, 0.009, h.z);
     g.add(ring);
@@ -3317,7 +3411,7 @@ function buildSuburb(g, sink) {
   for (const b of (P.bushes || [])) propBush(g, sink, { x: b.x, z: b.z, s: b.r / 0.72 });
   // кусты по кругу островной клумбы
   for (const b of (P.beds || [])) {
-    if (isIslandBed(b)) for (const ib of islandBushes(b)) propBush(g, sink, ib);
+    if (isIslandBed(b)) for (const ib of islandBushes(b)) propBush(g, SCENERY_ON ? [] : sink, ib);   // остров без пятен теней
   }
   // сад за внутренним забором: грядки с бортиком, кусты и деревце
   const garden = innerGarden();
@@ -3446,7 +3540,7 @@ function propMarkings(g, P) {
         float hwEff = uLine * mix(0.75 + 0.25 * vnoise(vWorld.xz * 14.0), 1.0, mowed);
         float aa = max(fwidth(d), 0.0015);
         float a = 1.0 - smoothstep(hwEff - aa, hwEff + aa, d);
-        a *= mix(0.45, 1.0, mowed);
+        a *= mix(${SCENERY_ON ? '0.36, 0.62' : '0.45, 1.0'}, mowed);
         // точки: центральная и 11-метровые — заливкой
         float c0 = length(p);
         a = max(a, 1.0 - smoothstep(uSpotR - aa, uSpotR + aa, c0));
@@ -3455,8 +3549,9 @@ function propMarkings(g, P) {
           float c1 = length(p - vec2(s * (h.x - uSpot), 0.0));
           a = max(a, 1.0 - smoothstep(uPenaltySpotR - aa, uPenaltySpotR + aa, c1));
         }
+        ${SCENERY_ON ? 'a = min(a, 0.62);' : ''}
         if (a < 0.004) discard;
-        gl_FragColor = vec4(vec3(1.0), a * uAlpha);
+        gl_FragColor = vec4(${SCENERY_ON ? '0.965, 0.955, 0.76' : '1.0, 1.0, 1.0'}, a * uAlpha);
       }`,
   });
   const m = new THREE.Mesh(new THREE.PlaneGeometry(lawn.w, lawn.d), mat);
@@ -3470,7 +3565,7 @@ function propMarkings(g, P) {
 }
 
 // ---------- трибуны ----------
-const STAND_COLORS = { concrete: 0xd9cfb2, seatA: 0xfcb715, seatB: 0xcf472a, wall: 0xf8efc6, roof: 0x7f8c74 };
+const STAND_COLORS = { concrete: 0xd9cfb2, seatA: SCENERY_ON ? 0xdf5a3a : 0xfcb715, seatB: SCENERY_ON ? 0xdf5a3a : 0xcf472a, wall: 0xf8efc6, roof: SCENERY_ON ? 0xe6d79c : 0x7f8c74 };
 const matStandBase = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex });
 
 function standBox(parts, w, h, d, x, y, z, color, rotX = 0) {
@@ -3623,7 +3718,7 @@ function propStadiumGoal(g, sink, gl, spec) {
 function stadiumBoardPanels(P) {
   const B = P.boards, pitch = P.pitch, lawn = P.lawns[0];
   const off = B.offset_from_line, pw = B.panel_w;
-  const colors = B.colors.map(c => new THREE.Color(c).getHex());
+  const colors = SCENERY_ON ? [0xfdf1b4] : B.colors.map(c => new THREE.Color(c).getHex());   // щиты одного тона
   const panels = [];
   // боковые: 4 м от боковой линии — это ещё на траве? нет: трава +3 м, значит 4 м уже на дорожке
   const zSide = pitch.d / 2 + off;                       // 34 + 4 = 38 — на бетоне (37..41)
@@ -3653,11 +3748,13 @@ function stadiumBoardPanels(P) {
 function propBoards(g, sink, P) {
   for (const b of stadiumBoardPanels(P)) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(b.w, P.boards.h, b.d),
-      new THREE.MeshBasicMaterial({ color: b.color }));
+      SCENERY_ON ? (b.d > b.w ? (b.x > 0 ? print.M.boardR : print.M.boardFar) : b.z > 0 ? print.M.board : print.M.boardFar) : new THREE.MeshBasicMaterial({ color: b.color }));
     m.position.set(b.x, P.boards.h / 2, b.z);
     shadowSkip.push(m);
-    g.add(outlined(m));
+    g.add(SCENERY_ON ? m : outlined(m));
+    const from = sink.length;
     shBox(sink, b.x, b.z, Math.max(b.w, 0.2), Math.max(b.d, 0.2), P.boards.h);
+    if (SCENERY_ON && (b.d > b.w ? b.x > 0 : b.z > 0)) tagUnit(sink, from, b.d > b.w ? 2 : 1);
   }
 }
 
@@ -3670,8 +3767,13 @@ function propApron(g, P) {
     { x: -(w / 2 + aw / 2), z: 0, w: aw, d: d },
     { x: w / 2 + aw / 2, z: 0, w: aw, d: d },
   ];
+  // бортик: в тени трибуны поле и газон вокруг него иначе сливаются
+  if (SCENERY_ON) for (const s1 of [-1, 1]) {
+    propFlat(g, w + 0.4, 0.2, 0, s1 * (d / 2 + 0.1), matGravel, 0.012);
+    propFlat(g, 0.2, d, s1 * (w / 2 + 0.1), 0, matGravel, 0.012);
+  }
   for (const r of rects) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.d), matConcrete);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.d), SCENERY_ON ? matTurf : matConcrete);
     m.rotation.x = -Math.PI / 2;
     m.position.set(r.x, 0.006, r.z);
     shadowSkip.push(m);
@@ -4163,6 +4265,7 @@ function buildNeighbor(g, nb) {
 }
 
 function buildNeighbors(g) {
+  if (SCENERY_ON) return;   // F22 DESIGN: соседей строит scenery.build
   for (const nb of (plot.neighbors || [])) buildNeighbor(g, nb);
 }
 
@@ -4193,13 +4296,13 @@ function buildSuburbFences(g) {
       }
       return;
     }
-    const count = Math.max(1, Math.round(len / 0.36));
+    const count = Math.max(1, Math.round(len / PK.step));
     for (let i = 0; i < count; i++) {
       const t = (i + 0.5) * len / count;
       pickets.push([x0 + ux * t, z0 + uz * t, ry]);
     }
     // штакетник: две рейки на отрезок
-    for (const y of [0.25, 0.6]) {
+    if (!SCENERY_ON) for (const y of [0.25, 0.6]) {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.07, 0.05), matFence);
       rail.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
       rail.rotation.y = ry;
@@ -4282,12 +4385,19 @@ function buildYard() {
   const pushQuad = (a, b, c, d) => { shVerts.push(a, b, c, a, c, d); };
   // тени реек: две непрерывные полосы вдоль каждого отрезка (связывают зубцы в гребёнку)
   const bands = [[0.02, 0.42], [0.50, 0.80]];
-  if (fenceRuns) {
+  // F23: боковые заборы видны вдоль — гребёнка превращалась в рябь. Там тень сплошная.
+  const sideways = ry => Math.abs(Math.cos(ry)) < 0.5;
+  if (SCENERY_ON && fenceRuns) for (const r of fenceRuns) if (Math.abs(r.x1 - r.x0) < 0.05) {
+    const t = 0.72, from = shVerts.length;
+    pushQuad([r.x0, r.z0], [r.x1, r.z1], [r.x1 + shOff.x * t, r.z1 + shOff.y * t], [r.x0 + shOff.x * t, r.z0 + shOff.y * t]);
+    if (Math.abs(r.x0 - fenceLines().right) < 0.1) tagUnit(shVerts, from, 2);
+  }
+  if (fenceRuns && !SCENERY_ON) {
     for (const r of fenceRuns) for (const [t0, t1] of bands) {
       pushQuad([r.x0 + shOff.x * t0, r.z0 + shOff.y * t0], [r.x1 + shOff.x * t0, r.z1 + shOff.y * t0],
                [r.x1 + shOff.x * t1, r.z1 + shOff.y * t1], [r.x0 + shOff.x * t1, r.z0 + shOff.y * t1]);
     }
-  } else if (!stadium) {
+  } else if (!stadium && !SCENERY_ON) {
     for (const [t0, t1] of bands) {
       for (const sz of [FZ, -FZ]) {
         pushQuad([-FX + shOff.x * t0, sz + shOff.y * t0], [FX + shOff.x * t0, sz + shOff.y * t0],
@@ -4300,19 +4410,24 @@ function buildYard() {
     }
   }
   for (const [px, pz, ry] of picketPos) {
+    if (SCENERY_ON && sideways(ry)) continue;
     const ux = Math.cos(ry), uz = -Math.sin(ry); // направление ширины штакетины в мире
-    const prof = [[-0.07, 0], [0.07, 0], [0.07, 0.72], [0, 0.86], [-0.07, 0.72]];
-    const pts = prof.map(([u, y]) => [px + ux * u + shOff.x * y, pz + uz * u + shOff.y * y]);
-    for (let i = 1; i < 4; i++) shVerts.push(pts[0], pts[i], pts[i + 1]);
+    const prof = [[-PK.w, 0], [PK.w, 0], [PK.w, PK.h0], [0, PK.h], [-PK.w, PK.h0]];
+    const pts = prof.map(([u, y]) => [px + ux * u + shOff.x * y * (SCENERY_ON ? 0.8 : 1), pz + uz * u + shOff.y * y * (SCENERY_ON ? 0.8 : 1)]);
+    if (SCENERY_ON) { const from = shVerts.length; inkHull(shVerts, pts); if (Math.abs(pz - fenceLines().front) < 0.1) tagUnit(shVerts, from, 1); }   // F22 DESIGN
+    else for (let i = 1; i < 4; i++) shVerts.push(pts[0], pts[i], pts[i + 1]);
   }
   // окружение участка (дом/дорога/сад) — тени предметов идут отдельным шейпом
   const decorVerts = [];
+  if (SCENERY_ON) scenery.begin();                       // F22 DESIGN
   buildDecor(g, decorVerts);
+  if (SCENERY_ON) { scenery.build(g, plot, decorVerts); print.reink(g, { matWall, matRoof, matRoofDark, matWood, matWoodDark, matFence, matPants, matDoor, matLeaf, matTrunk, matSoil, matGlass, matRoofOut, matRidgeOut, matStoop, matOutline }, fadeCrowns); }   // F22 DESIGN
 
   if (shVerts.length) {
     const combGeo = new THREE.BufferGeometry();
     combGeo.setAttribute('position',
-      new THREE.Float32BufferAttribute(shVerts.flatMap(([x, z]) => [x, 0.05, z]), 3));
+      new THREE.Float32BufferAttribute(shVerts.flatMap(([x, z]) => [x, SCENERY_ON ? 0.024 : 0.05, z]), 3));
+    combGeo.setAttribute('aRag', ragAttr(shVerts)); combGeo.setAttribute('aUnit', unitAttr(shVerts));
     fenceShadow = new THREE.Mesh(combGeo, matFenceShadow);
     // после всех opaque-мешей (земля/тротуар/забор/косилка/фигура — renderOrder 0):
     // буфер глубины уже содержит их силуэты, тень не перекрывает ни один из них
@@ -4326,7 +4441,8 @@ function buildYard() {
   if (decorVerts.length) {
     const dgeo = new THREE.BufferGeometry();
     dgeo.setAttribute('position',
-      new THREE.Float32BufferAttribute(decorVerts.flatMap(([x, z]) => [x, 0.045, z]), 3));
+      new THREE.Float32BufferAttribute(decorVerts.flatMap(([x, z]) => [x, SCENERY_ON ? 0.02 : 0.045, z]), 3));
+    dgeo.setAttribute('aRag', ragAttr(decorVerts)); dgeo.setAttribute('aUnit', unitAttr(decorVerts));
     propShadow = new THREE.Mesh(dgeo, matPropShadow);
     propShadow.renderOrder = 4;      // до гребёнки: она читается поверх
     propShadow.frustumCulled = false;
@@ -4351,7 +4467,7 @@ const figureShadowGeo = new THREE.BufferGeometry();
 figureShadowGeo.setAttribute('position', new THREE.BufferAttribute(fsPos, 3));
 figureShadowGeo.setDrawRange(0, 0);
 const figureShadow = new THREE.Mesh(figureShadowGeo, new THREE.ShaderMaterial({
-  uniforms: { uTint: { value: SH_TINT }, uAlpha: { value: SH_ALPHA } },
+  uniforms: { uTint: { value: SH_TINT }, uAlpha: { value: SH_ALPHA }, ...shadowUniforms },
   vertexShader: shVert,
   fragmentShader: shFrag,
   side: THREE.DoubleSide,
@@ -4665,9 +4781,9 @@ function buildProgressRegion() {
         const dx = Math.abs(x - L.x), dz = Math.abs(z - L.z);
         const hx = L.w / 2, hz = L.d / 2;
         if (dx > hx || dz > hz) continue;
-        if (dx > hx - BLADE_REACH && dz > hz - BLADE_REACH) {
-          const ex = dx - (hx - BLADE_REACH), ez = dz - (hz - BLADE_REACH);
-          if (ex * ex + ez * ez > BLADE_REACH * BLADE_REACH) continue;
+        if (dx > hx - GRASS_R && dz > hz - GRASS_R) {
+          const ex = dx - (hx - GRASS_R), ez = dz - (hz - GRASS_R);
+          if (ex * ex + ez * ez > GRASS_R * GRASS_R) continue;
         }
         inside = true;
         break;
@@ -4860,7 +4976,7 @@ function applyPlot(index) {
     else arr[i].set(0, 0, 0, 0);
   }
   groundUniforms.uLawnCount.value = LAWNS.length;
-  groundUniforms.uSuburb.value = plot.kind === 'suburb';
+  groundUniforms.uSuburb.value = plot.kind === 'suburb' || (SCENERY_ON && plot.kind === 'stadium');   // F22 DESIGN: бетон и в углах чаши
   buildGround();
   buildYard();
   configureMask(plot);
@@ -5369,6 +5485,8 @@ window.__MOW = {
   openMenu, closeMenu,
   lawnDistance,
   checkLayout: layoutProblems,
+  penetration,
+  scenery,   // F22 DESIGN
   renderer,
   scene,
   camera,

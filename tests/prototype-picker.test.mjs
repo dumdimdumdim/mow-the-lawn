@@ -103,7 +103,7 @@ test('startup cards use catalog labels and invalid remembered picks use catalog 
   const page = makePage('1.5');
   assert.equal(page.context.__BOOT.pick, 2);
   assert.equal(page.byId.get('2').querySelector('.n').textContent, 'Small house');
-  assert.equal(page.byId.get('2').querySelector('.m').textContent, '67 m²');
+  assert.equal(page.byId.get('2').querySelector('.m').textContent, '60 m²');
   assert.equal(page.byId.get('3').querySelector('.m').textContent, '8510 m²');
   assert.equal(makePage('99').context.__BOOT.pick, 2);
 });

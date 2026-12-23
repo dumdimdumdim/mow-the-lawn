@@ -76,7 +76,7 @@ function makeMenu() {
   });
   globalThis.matchMedia = () => ({ matches: false });
 
-  const yards = [{ id: 2, key: 'small', name: 'Small house', area: '67 m²' }, { id: 1, key: 'medium', name: 'Medium house', area: '116 m²' }];
+  const yards = [{ id: 2, key: 'small', name: 'Small house', area: '60 m²' }, { id: 1, key: 'medium', name: 'Medium house', area: '110 m²' }];
   const state = { menu: { open: true, reason: 'button' }, plot: yards[0], plotIndex: 2, progressFor: () => 0 };
   const calls = [];
   const actions = Object.fromEntries(['close', 'toggle', 'switchPlot', 'resetPlot', 'nextPlot', 'again', 'updateProgress']
@@ -111,7 +111,7 @@ test('done keep hides the card; again and next invoke their actions', () => {
   const page = makeMenu();
   page.ui.showDone();
   assert.equal(page.doneName.textContent, 'Small house');
-  assert.equal(page.doneArt.src, 'ui/art/small.svg');
+  assert.equal(page.doneArt.src, 'ui/art/small.webp');
   assert.equal(document.activeElement, page.doneButtons.keep);
   assert.equal(page.done.inert, false);
   assert.equal(page.done.classList.contains('show'), true);

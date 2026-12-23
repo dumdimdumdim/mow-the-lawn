@@ -51,7 +51,7 @@ function fromV2(v, name) {
     goal_spec: v.goal_spec ? { ...v.goal_spec } : null,
     markings: v.markings ? { ...v.markings } : null,
     // поля старого формата: новые участки их не используют
-    gravel: [], patio: null, apron: v.apron ? { ...v.apron } : null, gate: null, path: null,
+    gravel: (v.gravel || []).map(r => ({ ...r })), patio: null, apron: v.apron ? { ...v.apron } : null, gate: null, path: null,
     bbq: null, table: null, bench: null, ghosts: [], ghostTrees: [],
   };
 }
