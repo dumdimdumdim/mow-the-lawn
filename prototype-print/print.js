@@ -49,15 +49,14 @@ const brushGLSL = /* glsl */`
 `;
 export const printSurfaceGLSL = brushGLSL + /* glsl */`
   vec3 concreteAt(vec2 p, float shadow) {
-    // мощение = бумага; швы проведены от руки, не все и с редкими разрывами
+    // мощение = бумага; швы — ровная редкая сетка: рваные линии складывались в лабиринт
     vec3 t = brush(p);
-    vec2 grid = (p + vec2(0.35, 0.6)) / 1.65, id = floor(grid + 0.5), ce = floor(grid);
-    vec2 d = abs(grid - id) * 1.65 + 0.018 * t.b;
-    vec2 keep = step(0.58, vec2(h21(vec2(id.x, ce.y * 0.5) + 3.0), h21(vec2(ce.x * 0.5, id.y) + 71.0)));
+    vec2 grid = (p + vec2(0.35, 0.6)) / 2.2, id = floor(grid + 0.5);
+    vec2 d = abs(grid - id) * 2.2 + 0.018 * t.b;
     float w = 0.0085 + 0.012 * t.r, aa = max(0.004, 0.55 * (fwidth(p.x) + fwidth(p.y)));
-    vec2 j = keep * (1.0 - smoothstep(vec2(w), vec2(w + aa), d));
+    vec2 j = (1.0 - smoothstep(vec2(w), vec2(w + aa), d));
     vec3 c = grain(vec3(0.992, 0.945, 0.706), t);
-    c = mix(c, vec3(0.83, 0.79, 0.55), max(j.x, j.y) * step(-0.17, t.r));
+    c = mix(c, vec3(0.89, 0.84, 0.60), max(j.x, j.y));
     return c * mix(vec3(1.0), vec3(${PRINT_TINT.join(',')}), shadow);
   }`;
 export const printShVert = /* glsl */`
@@ -150,10 +149,10 @@ export function createPrint({ SUN, noise }) {
   }
   const P = INK;
   const M = {
-    wall: ink(P.paper, P.teal), roof: ink(P.red, P.redDark, { mode: 1 }), roofDark: ink(P.redDark, P.redDark),
+    wall: ink(P.paper, 0xd8d39a), roof: ink(P.red, P.redDark, { mode: 1 }), roofDark: ink(P.redDark, P.redDark),
     wood: ink(0xe3b566, 0xb98a45), woodDark: ink(0xb98a45, 0x7a4a12), white: ink(P.paper, 0x8fc0a2),
     door: ink(P.red, P.redDark), leaf: ink(P.mid, P.deep, { mode: 2 }), trunk: ink(0x80551f, 0x4d3213), soil: ink(P.deep, P.deep),
-    glass: ink(0x1f4f47, 0x1f4f47), garage: ink(P.teal, 0x3b7f78), picket: ink(0xfff4bd, 0xa3ccaa, { inst: true, th: 0.30 }),
+    glass: ink(0x1f4f47, 0x1f4f47), garage: ink(0xcf3f24, P.redDark), picket: ink(0xfff4bd, 0xa3ccaa, { inst: true, th: 0.30 }),
     prop: ink(P.paper, P.teal, { vc: true }),
   };
   // подмена материалов готового участка: код построек в main.js не меняется

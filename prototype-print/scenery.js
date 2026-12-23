@@ -68,7 +68,6 @@ class Kit {
 
 export function createScenery(ctx) {
   const { scene, SUN, shOff, gradTex, matOutline, shBlend, groundUniforms, surfaceGLSL, matPropShadow, picketGeo } = ctx;
-  const uTime = { value: 0 };
   // ---------- растворение печати за пределами участка ----------
   const fadeUniforms = { uFadeRect: { value: new THREE.Vector4(0, 0, 1e4, 1e4) } };
   const fadeGLSL = /* glsl */`
@@ -148,45 +147,6 @@ export function createScenery(ctx) {
   const matGhostShadow = matPropShadow.clone();
   matGhostShadow.uniforms.uTint.value = new THREE.Vector3(0.70, 0.86, 0.87);
   matGhostShadow.uniforms.uAlpha.value = 1; Object.assign(matGhostShadow.uniforms, ctx.shadowUniforms);
-  // листва: тень кроны собрана из пятен с просветами и чуть дышит
-  const matLeafShadow = matPropShadow.clone();
-  matLeafShadow.uniforms = { uTint: matPropShadow.uniforms.uTint, uAlpha: matPropShadow.uniforms.uAlpha, uTime, ...ctx.shadowUniforms };
-  matLeafShadow.vertexShader = /* glsl */`
-    attribute vec3 aSway; uniform float uTime; varying float vRag; varying vec2 vP;
-    void main() { vec3 p = position; vRag = aSway.z < 0.0 ? 0.0 : 0.62; vP = p.xz;
-      float a = uTime * 0.55 + aSway.x;
-      float am = abs(aSway.z); p.x += am * (0.055 * sin(a) + 0.022 * sin(a * 2.7 + aSway.y));
-      p.z += am * (0.040 * cos(a * 0.83 + aSway.y));
-      gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p, 1.0); }`;
-  let leafPos = [], leafSway = [];
-  let flecks = [];
-  function dapple(cx, cz, rx, rz, h, n, tree, main) {
-    // rx — вдоль тени, rz — поперёк; решётка Фогеля: плотно внутри, рвано к краю.
-    // просветы общие для всех шаров одной кроны, иначе соседний шар их закроет
-    const sl = Math.hypot(shOff.x, shOff.y), dx = shOff.x / sl, dz = shOff.y / sl;
-    if (main) {
-      flecks = [];
-      for (let i = 0; i < 15; i++) {
-        const t = 0.25 + 0.72 * Math.sqrt((i + 0.5) / 15), a = i * 2.39996 + tree * 1.3;
-        const u = Math.cos(a) * t * rx, v = Math.sin(a) * t * rz;
-        flecks.push([cx + u * dx - v * dz, cz + u * dz + v * dx, 0.10 + 0.16 * rnd() + 0.08 * t]);
-      }
-    }
-    for (let i = 0; i < n; i++) {
-      const t = Math.sqrt((i + 0.5) / n), a = i * 2.39996 + tree;
-      const u = Math.cos(a) * t * rx, v = Math.sin(a) * t * rz;
-      const r = (1.75 - 0.75 * t) * Math.sqrt(rx * rz / n) * (0.75 + rnd() * 0.5);
-      const x = cx + u * dx - v * dz, z = cz + u * dz + v * dx, ph = rnd() * 6.28;
-      const cut = flecks.some(([fx, fz, fr]) => Math.hypot(x - fx, z - fz) < fr + r * 0.8);
-      const k = 13, e = 0.72 + rnd() * 0.28, rot = rnd() * 3, q = r * (cut ? 0.45 : 1);
-      if (cut && rnd() < 0.6) continue;
-      const pt = A => [x + Math.cos(A) * q * (1 + 0.10 * Math.sin(A * 3 + ph) + 0.09 * Math.sin(A * 7 + ph * 2)), 0.045, z + Math.sin(A) * q * e * (1 + 0.13 * Math.sin(A * 3 + ph))];
-      for (let j = 0; j < k; j++) {
-        leafPos.push(x, 0.045, z, ...pt(rot + j / k * 6.2832), ...pt(rot + (j + 1) / k * 6.2832));
-        for (let m = 0; m < 3; m++) leafSway.push(tree + ph * 0.25, ph, (m ? 1 : -1) * h / 3);
-      }
-    }
-  }
   const _v = new THREE.Vector3();
   // Тень дерева — одно спокойное пятно: без просветов, рваных краёв и движения.
   function crownShadow(sink, crown) {
@@ -203,62 +163,6 @@ export function createScenery(ctx) {
       return [cx + u * dx - v * dz, cz + u * dz + v * dx, 0];
     };
     for (let i = 0; i < n; i++) sink.push([cx, cz, 0], at(i + 1), at(i));
-  }
-
-  // ---------- ткань: бельё и флажки ----------
-  const matCloth = new THREE.ShaderMaterial({
-    uniforms: { uTime, uSun: { value: SUN } }, side: THREE.DoubleSide,
-    vertexShader: /* glsl */`
-      attribute vec3 color; attribute vec4 aCloth; uniform float uTime; varying vec3 vC; varying vec2 vUv; varying float vS; varying vec2 vSz;
-      void main() { vC = color; vUv = uv; vSz = aCloth.zw;
-        float k = 1.0 - uv.y;                                   // верх закреплён
-        float s = sin(uTime * 1.1 + aCloth.x + uv.x * 2.4) + 0.4 * sin(uTime * 2.3 + aCloth.x * 1.7 + uv.x * 5.0);
-        vec3 p = position + normal * (0.05 + 0.10 * s) * k * aCloth.y;
-        vS = s * k;
-        gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p, 1.0); }`,
-    fragmentShader: /* glsl */`
-      varying vec3 vC; varying vec2 vUv; varying float vS; varying vec2 vSz;
-      void main() { vec2 d = min(vUv, 1.0 - vUv) * vSz;
-        vec3 c = pow(vC, vec3(1.0 / 2.2)) * (vS > 0.25 ? 1.0 : 0.90);
-        if (vSz.x > 0.0) c = mix(vec3(0.10, 0.11, 0.05), c, smoothstep(0.010, 0.024, min(d.x, d.y)));
-        gl_FragColor = vec4(pow(c, vec3(2.2)), 1.0);
-        #include <colorspace_fragment>
-      }`,
-  });
-  let cloth = [];
-  function addCloth(geo, color, phase, amp, w, h, m) {
-    const n = geo.attributes.position.count, c = new THREE.Color(color), a = [], b = [];
-    for (let i = 0; i < n; i++) { a.push(c.r, c.g, c.b); b.push(phase, amp, w, h); }
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(a, 3));
-    geo.setAttribute('aCloth', new THREE.Float32BufferAttribute(b, 4));
-    geo.applyMatrix4(m); cloth.push(geo);
-  }
-  const mat4 = (x, y, z, ry = 0, rx = 0) => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, 0, 'YXZ')).setPosition(x, y, z);
-
-  // ---------- дождеватель соседа: три вращающихся уса из капель ----------
-  const matWater = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms: { uTime },
-    vertexShader: /* glsl */`
-      attribute vec4 aDrop; uniform float uTime; varying float vA;
-      void main() {
-        float t = fract(aDrop.y + uTime * 0.55), a = aDrop.x * 2.0944 + uTime * 0.7 - t * 0.55;
-        a += aDrop.z * 0.16 * (0.3 + t); float r = 0.15 + (2.7 + 0.5 * aDrop.w) * t, y = 0.28 + 4.4 * t * (1.0 - t);
-        float s = (0.016 + 0.026 * t) * (1.0 + 0.5 * aDrop.w); vA = (1.0 - smoothstep(0.75, 1.0, t)) * 0.85;
-        vec4 c = viewMatrix * modelMatrix * vec4(cos(a) * r, y * 0.42, sin(a) * r, 1.0);
-        c.xy += position.xy * s; gl_Position = projectionMatrix * c; }`,
-    fragmentShader: `varying float vA; void main() { gl_FragColor = vec4(1.0, 0.995, 0.93, vA); }`,
-  });
-  function sprinkler(g, x, z) {
-    const P = [], D = [], N = 34;
-    for (let a = 0; a < 3; a++) for (let i = 0; i < N; i++) {
-      const j = rnd() * 2 - 1, w = rnd() * 2 - 1;
-      for (const [u, v] of [[-1, 0], [0, -1], [1, 0], [-1, 0], [1, 0], [0, 1]]) { P.push(u, v, 0); D.push(a, i / N, j, w); }
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
-    geo.setAttribute('aDrop', new THREE.Float32BufferAttribute(D, 4));
-    const m = new THREE.Mesh(geo, matWater);
-    m.position.set(x, 0, z); m.frustumCulled = false; m.renderOrder = 6; g.add(m);
   }
 
   // ---------- предметы-призраки ----------
@@ -319,115 +223,6 @@ export function createScenery(ctx) {
     k.box(1.5, 0.16, 0.9, G.drive, { x: doorX, y: 0.08, z: pf + 0.45 });
     if (nb.side !== 'across') k.flat(1.1, 13 - nb.z - pf - 4, G.drive, doorX, -0.034, pf + (13 - nb.z - pf - 4) / 2 + 0.6);
     k.at(0, 0, 0);
-  }
-
-  // ---------- цветущая полоса: зелень + соцветия ----------
-  const BLOOM = { warm: [C.red, C.yellow, C.cream], cool: [C.cream, 0xb9a7cf, C.white], pink: [C.pink, C.cream, C.red], sun: [C.yellow, C.yellow, C.cream] };
-  // соцветие — плоская печатная точка лицом к камере
-  const dot = r => new THREE.CircleGeometry(r, 7).rotateX(-0.985).rotateY(Math.PI / 4);
-  function flowers(k, x0, z0, x1, z1, { step = 0.3, h = 0.34, pal = 'warm', jit = 0.09, r = 0.17, ghost = false } = {}) {
-    const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / step));
-    for (let i = 0; i < n; i++) {
-      const t = (i + 0.2 + rnd() * 0.6) / n;
-      const x = x0 + (x1 - x0) * t + (rnd() - 0.5) * jit * 2, z = z0 + (z1 - z0) * t + (rnd() - 0.5) * jit * 2;
-      const s = 0.65 + rnd() * 0.7, group = Math.floor(i / 4 + (x0 + z0)) & 1;
-      // тёмный низ чуть шире светлой шапки — мягкий контур без чёрной обводки
-      k.at(x, 0, z).clump(r * s * 1.12, h * 0.42 * s, r * s * 1.05, C.dark, { y: h * 0.28 * s, seed: i, fine: true }, 1);
-      k.clump(r * s * 0.92, h * 0.5 * s, r * s * 0.86, i % 3 ? C.leaf : C.green, { y: h * 0.5 * s, seed: i + 3, fine: true }, 1);
-      const pl = BLOOM[pal], col = pl[(group + (rnd() < 0.2 ? 1 : 0)) % pl.length], m = i % 5 === 2 ? 1 : 3 + (i % 3);
-      for (let j = 0; j < m; j++) {
-        const a = j * 2.4 + i, q = r * s * (0.2 + 0.75 * Math.sqrt(j / m));
-        k.add(dot(0.062 * (0.8 + rnd() * 0.5)), col, { x: Math.cos(a) * q, y: h * s * (1.1 - 0.3 * (j / m)), z: Math.sin(a) * q, fine: true });
-      }
-    }
-    k.at(0, 0, 0);
-  }
-  function tallFlowers(k, sink, x0, z0, x1, z1, { step = 0.75, h = 1.35, pal = 'pink' } = {}) {  // мальвы у забора
-    const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / step));
-    for (let i = 0; i < n; i++) {
-      const t = (i + 0.15 + rnd() * 0.7) / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, H = h * (0.75 + rnd() * 0.4);
-      k.at(x, 0, z).cyl(0.018, 0.026, H, C.green, { y: H / 2, rz: (rnd() - 0.5) * 0.12, fine: true }, 5);
-      k.clump(0.2, 0.2, 0.2, C.dark, { y: 0.2, seed: i, fine: true }, 1);
-      const pl = BLOOM[pal], c = pl[i % pl.length];
-      for (let j = 0; j < 6; j++) {
-        const a = j * 2.4, y = H * (0.45 + 0.1 * j);
-        k.add(dot(0.095 - j * 0.008), c, { x: Math.cos(a) * 0.075, y, z: Math.sin(a) * 0.075, fine: true });
-      }
-      ctx.shBox(sink, x, z, 0.12, 0.12, H);
-    }
-    k.at(0, 0, 0);
-  }
-  function pot(k, sink, x, z, y = 0, s = 1, pal = 'warm') {
-    k.at(x, y, z, 0, s).cyl(0.17, 0.12, 0.26, C.terra, { y: 0.13 }, 12).cyl(0.19, 0.19, 0.05, C.terra, { y: 0.26 }, 12);
-    k.clump(0.2, 0.17, 0.2, C.leaf, { y: 0.38, seed: x }, 2);
-    for (let j = 0; j < 7; j++) k.add(dot(0.05), BLOOM[pal][j % 2], { x: Math.cos(j * 2.4) * 0.05 * j ** 0.6, y: 0.60 - j * 0.012, z: Math.sin(j * 2.4) * 0.05 * j ** 0.6, fine: true });
-    k.at(0, 0, 0); ctx.shDisc(sink, x, z, 0.2 * s, 0.3 * s + y);
-  }
-  function car(k, sink, x, z, yaw, color) {                      // старый универсал у бордюра
-    k.at(x, 0, z, yaw);
-    k.box(4.5, 0.5, 1.74, color, { y: 0.56 }).box(4.42, 0.12, 1.8, C.wood, { y: 0.52 });
-    k.box(2.75, 0.5, 1.5, C.ink, { x: -0.55, y: 1.05 });
-    k.box(2.55, 0.08, 1.46, color, { x: -0.55, y: 1.33 });
-    for (const px of [-1.88, -0.95, 0.05, 0.8]) k.box(0.09, 0.5, 1.53, color, { x: px, y: 1.05, fine: true });
-    for (const sz of [-1, 1]) k.box(2.1, 0.04, 0.05, C.steel, { x: -0.6, y: 1.44, z: sz * 0.58 });
-    k.box(1.0, 0.1, 0.62, C.terra, { x: -0.65, y: 1.52 });         // чемодан на багажнике
-    k.box(0.1, 0.14, 1.72, C.steel, { x: 2.28, y: 0.42 }).box(0.1, 0.14, 1.72, C.steel, { x: -2.28, y: 0.42 });
-    for (const sz of [-0.62, 0.62]) k.cyl(0.11, 0.11, 0.05, C.cream, { x: 2.26, y: 0.62, z: sz, rz: Math.PI / 2 });
-    for (const wx of [-1.45, 1.45]) for (const sz of [-0.8, 0.8]) k.cyl(0.32, 0.32, 0.2, C.ink, { x: wx, y: 0.32, z: sz, rx: Math.PI / 2 }, 14);
-    k.at(0, 0, 0); ctx.shBox(sink, x, z, 4.5, 1.8, 0.8, yaw);
-    const c = Math.cos(yaw), s = Math.sin(yaw); ctx.shBox(sink, x - 0.55 * c, z + 0.55 * s, 2.75, 1.5, 1.36, yaw);
-  }
-  function lostBall(k, sink, x, z, r = 0.13, color = C.red) {
-    k.at(x, 0, z).ball(r, color, { y: r - 0.04 }, 14).ball(r * 0.4, C.cream, { x: r * 0.35, y: r * 1.6 - 0.04, z: r * 0.35, fine: true }, 8);
-    k.at(0, 0, 0); ctx.shDisc(sink, x, z, r, r);
-  }
-  function soilRow(k, w, d, x, z) { k.box(w, 0.08, d, C.soil, { x, y: 0.03, z }); }
-  function bed(k, P) {                                          // земля под цветами у штакетника
-    const F = P.front_fence, z = P.lines.property + 0.24, cuts = (F.gates || []).map(q => [q.x - q.w / 2 - 0.1, q.x + q.w / 2 + 0.1]);
-    let x0 = F.from_x + 0.05; for (const [a, b] of [...cuts, [F.to_x - 0.05, 0]]) { k.flat(a - x0, 0.4, 0xb6cf34, (a + x0) / 2, 0.014, z); x0 = b; }
-  }
-  function bins(k, sink, x, z) {
-    for (const [dx, c] of [[0, C.green], [0.72, C.teal]]) {
-      k.at(x + dx, 0, z, dx * 0.2).box(0.54, 0.86, 0.56, c, { y: 0.46 }).box(0.6, 0.09, 0.64, c, { y: 0.93 }).box(0.5, 0.05, 0.06, C.ink, { y: 0.88, z: -0.34 });
-      ctx.shBox(sink, x + dx, z, 0.55, 0.58, 0.95);
-    }
-    k.at(0, 0, 0);
-  }
-  function chalkLine(k, x0, z0, x1, z1, c = 0xf9f4df, w = 0.07) {
-    const l = Math.hypot(x1 - x0, z1 - z0);
-    k.flat(l, w, c, (x0 + x1) / 2, 0.017, (z0 + z1) / 2, Math.atan2(-(z1 - z0), x1 - x0));
-  }
-  function hopscotch(k, x, z, n = 4) {                           // классики мелом
-    const s = 0.52; let y = z;
-    const cell = (cx, cz, c) => { const h = s / 2 - 0.02; chalkLine(k, cx - h, cz - h, cx + h, cz - h, c); chalkLine(k, cx - h, cz + h, cx + h, cz + h, c); chalkLine(k, cx - h, cz - h, cx - h, cz + h, c); chalkLine(k, cx + h, cz - h, cx + h, cz + h, c); };
-    for (let i = 0; i < n; i++) {
-      const c = [0xffffff, 0xe58f74, 0x7fb3ac][i % 3];
-      if (i % 2) { cell(x - s / 2, y, c); cell(x + s / 2, y, c); } else cell(x, y, c);
-      y -= s;
-    }
-    const m = 14, r = 0.5;                                       // «солнце» наверху
-    for (let i = 0; i < m; i++) { const a = Math.PI * i / m, b = Math.PI * (i + 1) / m; chalkLine(k, x + Math.cos(a) * r, y + 0.26 - Math.sin(a) * r, x + Math.cos(b) * r, y + 0.26 - Math.sin(b) * r, 0xf2b93a); }
-  }
-
-  let cat = null;
-  // кот — плоский чёрный оттиск, развёрнутый к (неподвижной) камере; хвост отдельно
-  function addCat(g, x, y, z) {
-    const grp = new THREE.Group(); grp.position.set(x, y, z);
-    grp.rotation.set(-0.848, Math.PI / 4, 0, 'YXZ');
-    const b = new THREE.Shape();
-    b.moveTo(-0.30, 0); b.bezierCurveTo(-0.40, 0.20, -0.22, 0.30, -0.04, 0.27); b.quadraticCurveTo(0.06, 0.25, 0.10, 0.28);
-    b.lineTo(0.095, 0.43); b.lineTo(0.165, 0.365); b.lineTo(0.225, 0.37); b.lineTo(0.295, 0.43); b.lineTo(0.30, 0.29);
-    b.bezierCurveTo(0.33, 0.20, 0.27, 0.15, 0.25, 0.13); b.quadraticCurveTo(0.30, 0.05, 0.30, 0); b.closePath();
-    const t = new THREE.Shape();
-    t.moveTo(0.02, 0.035); t.bezierCurveTo(-0.14, 0.06, -0.20, -0.02, -0.24, -0.13); t.quadraticCurveTo(-0.255, -0.18, -0.21, -0.17);
-    t.bezierCurveTo(-0.16, -0.07, -0.11, -0.03, 0.02, -0.03); t.closePath();
-    const k = new Kit(), q = new Kit();
-    k.add(new THREE.ShapeGeometry(b, 10), C.ink, { z: 0.03, fine: true });
-    for (const ex of [0.155, 0.245]) k.add(new THREE.PlaneGeometry(0.04, 0.012), C.yellow, { x: ex, y: 0.275, z: 0.034, fine: true });
-    q.add(new THREE.ShapeGeometry(t, 8), C.ink, { fine: true });
-    emit(grp, k, matProp); const tail = new THREE.Group(); tail.position.set(-0.27, 0.04, 0.03); emit(tail, q, matProp); grp.add(tail);
-    const sh = new Kit(); sh.at(x + 0.05, y - 0.03, z - 0.03, Math.PI / 4); sh.disc(0.3, 0x9c2f22, 0.12, 0.05, -0.12); emit(g, sh, matProp);
-    g.add(grp); cat = tail;
   }
 
   function emit(g, k, mat, ink) {
@@ -494,142 +289,40 @@ export function createScenery(ctx) {
     ctx.propFlat(g, 3.45, 11.7, 5.72, -6.5, ctx.matGarden, 0.007);
     ghostTree(gh, gsh, -11.4, 1.6, 1.8, 2.2, 5);
   }
+  // за домом зелень, а не бетон: тень дома ложится на траву и не сливается со стеной
+  function backGarden(g, P) {
+    const A = P.garages[0], H = P.house, z0 = -P.d / 2, za = A.z - A.d / 2 + 0.1, xr = A.x + A.w / 2 - 0.1, hw = P.w / 2;
+    const lay = (x0, x1, a, b) => { if (x1 - x0 > 0.05 && b - a > 0.05) ctx.propFlat(g, x1 - x0, b - a, (x0 + x1) / 2, (a + b) / 2, ctx.matGarden, 0.0072); };
+    lay(H.x - H.w / 2, hw, z0, za); lay(xr, hw, za, A.z + A.d / 2);      // пол гаража остаётся полом
+  }
   function yardMedium(g, P, k, gh, gsh, sink) {
-    // Medium — «после школы»: кольцо у гаража, контейнеры к вывозу, ухоженная клумба
-    const hw = P.w / 2, zp = P.lines.property;
-    flowers(k, -9.2, 0.86, -3.0, 0.86, { pal: 'cool', h: 0.34, jit: 0.13, step: 0.24 });
-    flowers(k, -0.05, -0.2, 4.55, -0.2, { pal: 'warm', h: 0.4, jit: 0.1, step: 0.26 });
-    bed(k, P, sink);
-    flowers(k, -hw + 0.3, zp + 0.24, 5.1, zp + 0.24, { pal: 'sun', h: 0.34, jit: 0.07, step: 0.42 });
-    flowers(k, -hw - 0.2, -0.2, -hw - 0.2, 9.1, { pal: 'cool', h: 0.42, step: 0.42, r: 0.2 });
-    // кольцо стоит за забором, щит нависает; тень щита ложится на дорожку
-    const X = hw + 0.35, Z = 5.4;
-    k.at(X, 0, Z).cyl(0.06, 0.08, 3.1, C.steel, { y: 1.55 }).box(0.7, 0.07, 0.07, C.steel, { x: -0.35, y: 2.85 });
-    k.box(0.06, 0.9, 1.35, C.white, { x: -0.72, y: 2.95 }).box(0.02, 0.36, 0.48, C.red, { x: -0.755, y: 2.84 }).box(0.03, 0.30, 0.42, C.white, { x: -0.76, y: 2.84, fine: true });
-    k.add(new THREE.TorusGeometry(0.23, 0.02, 6, 20), C.red, { x: -1.02, y: 2.62, rx: Math.PI / 2 }); k.at(0, 0, 0);
-    ctx.shBox(sink, X, Z, 0.12, 0.12, 3.1); ctx.shBox(sink, X - 0.72, Z, 0.06, 1.35, 3.4, 0, 2.5);
-    bins(k, sink, -0.6, 12.3);
-    lostBall(k, sink, 11.9, 3.2, 0.13, 0xd9772c);
-    ghostTree(gh, gsh, -14.1, 2.2, 2.0, 2.3, 3); sprinkler(g, -13.6, 6.4);
-    gh.at(-13.6, 0, 6.4).cyl(0.05, 0.1, 0.22, G.wood, { y: 0.1 }); gh.at(0, 0, 0);
+    void k; void sink; backGarden(g, P);
+    ghostTree(gh, gsh, -14.1, 2.2, 2.0, 2.3, 3);
     ghostHedge(gh, gsh, 11.0, -0.5, 14.5, -0.5, 0.9);
-    flowers(k, hw + 0.22, 0, hw + 0.22, 9.2, { pal: 'sun', h: 0.34, jit: 0.06, step: 0.5 });
-    car(k, sink, -7.5, P.lines.curb + 1.35, 0, 0xf0dfae);
   }
   function yardBig(g, P, k, gh, gsh, sink) {
-    // Big — «вечером гости»: полный остров цветов с купальней, флажки на крыльце
-    const hw = P.w / 2, zp = P.lines.property, B = P.beds.find(b => b.r);
-    for (const [r, n, pal] of [[0.72, 12, 'warm'], [1.05, 17, 'sun'], [1.95, 30, 'cool']]) for (let i = 0; i < n; i++) {
-      const a = i / n * 6.2832 + r;
-      if (r > 1.5 && r < 1.9 && i % 5 === 0) continue;
-      const x = B.x + Math.cos(a) * r, z = B.z + Math.sin(a) * r;
-      flowers(k, x - 0.05, z, x + 0.05, z, { pal, h: r > 1.5 ? 0.24 : 0.4, jit: 0.05, r: r > 1.5 ? 0.15 : 0.18, step: 0.1 });
-    }
-    k.at(B.x, 0, B.z).cyl(0.12, 0.2, 0.7, C.white, { y: 0.35 }, 12).cyl(0.44, 0.26, 0.14, C.white, { y: 0.76 }, 20).disc(0.38, 0x9cc4b8, 0, 0.835, 0);
-    for (const [a, c] of [[0.6, 0x7a5a3a], [2.4, 0x6b6f5a]]) k.clump(0.1, 0.075, 0.07, c, { x: Math.cos(a) * 0.4, y: 0.9, z: Math.sin(a) * 0.4, ry: -a, seed: a }, 1).ball(0.045, c, { x: Math.cos(a) * 0.48, y: 0.98, z: Math.sin(a) * 0.48 }, 7);
-    k.at(0, 0, 0); ctx.shDisc(sink, B.x, B.z, 0.42, 0.8, 20); ctx.shBox(sink, B.x, B.z, 0.25, 0.25, 0.75);
-    flowers(k, -14.9, 0.2, -3.5, 0.2, { pal: 'pink', h: 0.34, jit: 0.15, step: 0.26 });
-    flowers(k, 2.6, -1.2, 8.2, -1.2, { pal: 'warm', h: 0.42, jit: 0.2, step: 0.18 });
-    bed(k, P, sink);
-    flowers(k, -hw + 0.3, zp + 0.24, 8.2, zp + 0.24, { pal: 'cool', h: 0.34, jit: 0.07, step: 0.5 });
-    tallFlowers(k, sink, -hw - 0.24, 1, -hw - 0.24, 11.5, { pal: 'sun', step: 1.1, h: 1.25 });
-    flowers(k, -hw - 0.2, -1.5, -hw - 0.2, 12, { pal: 'sun', h: 0.42, step: 0.42, r: 0.2 });
-    // флажки вдоль навеса крыльца
-    const px0 = P.porch.x - P.porch.w / 2 - 0.1, px1 = P.porch.x + P.porch.w / 2 + 0.1, pz = P.porch.z + P.porch.d / 2 + 0.24, n = 12;
-    const cols = [C.red, C.yellow, C.cream, C.teal];
-    for (let i = 0; i < n; i++) {
-      const w = (px1 - px0) / n, x = px0 + (i + 0.5) * w, sag = 0.09 * Math.cos(((i % 6) + 0.5) / 6 * 6.2832);
-      const t = new THREE.BufferGeometry();
-      t.setAttribute('position', new THREE.Float32BufferAttribute([-w * 0.42, 0, 0, 0, -0.34, 0, w * 0.42, 0, 0], 3));
-      t.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
-      t.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 0.5, 0, 1, 1], 2));
-      addCloth(t.toNonIndexed(), cols[i % 4], i * 0.8, 0.8, 0, 0, mat4(x, 2.36 + sag, pz, 0, -0.35));
-    }
+    void k; void sink; backGarden(g, P);
     ghostTree(gh, gsh, -20.0, 3.2, 2.1, 2.3, 3); ghostTree(gh, gsh, -21.5, 8.4, 1.6, 2.0, 7);
-    sprinkler(g, -19.6, 6.8); gh.at(-19.6, 0, 6.8).cyl(0.05, 0.1, 0.22, G.wood, { y: 0.1 }); gh.at(0, 0, 0);
-    // бумажный самолётик, перелетевший к соседу
-    k.at(-17.6, 0.02, 5.4, 0.7).add(new THREE.ConeGeometry(0.16, 0.42, 3), C.white, { rx: Math.PI / 2, y: 0.06 }); k.at(0, 0, 0);
-    ctx.shDisc(sink, -17.6, 5.4, 0.12, 0.1);
-    // бревенчатый стол соседа справа
-    gh.at(19.5, 0, 5).box(1.9, 0.08, 0.9, G.wood, { y: 0.74 }).box(1.9, 0.07, 0.3, G.wood, { y: 0.44, z: 0.75 }).box(1.9, 0.07, 0.3, G.wood, { y: 0.44, z: -0.75 }).box(0.1, 0.7, 1.4, G.wood, { x: -0.7, y: 0.36 }).box(0.1, 0.7, 1.4, G.wood, { x: 0.7, y: 0.36 }); gh.at(0, 0, 0);
-    ctx.shBox(gsh, 19.5, 5, 1.9, 1.7, 0.7);
-    flowers(k, hw + 0.22, -1.5, hw + 0.22, 12, { pal: 'cool', h: 0.36, jit: 0.06, step: 0.5 });
-    car(k, sink, -5.5, P.lines.curb + 1.35, 0, 0xfdf1b4);
   }
 
-  // ---------- стадион: пустая чаша после матча ----------
+  // ---------- стадион: пустая чаша, только поле, щиты и трибуны ----------
   const flags = [];
   function buildArena(g, P, k, sink) {
+    void k;
     fadeUniforms.uFadeRect.value.set(0, 0, 1e4, 1e4);
     const pw = P.pitch.w / 2, pd = P.pitch.d / 2;
-    // мачты: видна в основном их тень — длинная стрелка поперёк поля
-    for (const [x, z] of [[-61.5, 43], [-20, 48.5], [27, 48.5], [61.5, 43], [-61.5, -43.5]]) {
-      const H = 26;
-      k.at(x, 0, z).cyl(0.28, 0.5, H, C.steel, { y: H / 2 }, 10).box(1.6, 0.5, 1.6, C.steel, { y: 0.25 }); k.at(0, 0, 0);
-      const a = Math.PI / 4, T = H - 1.5, ex = x + shOff.x * H, ez = z + shOff.y * H;
-      ctx.shBox(sink, x, z, 0.4, 0.4, T, a);
-      // решётка ламп: 4×3 пятна
-      for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) {
-        const u = (i - 1.5) * 1.25, v = (j - 1) * 1.25;
-        ctx.shBox(sink, ex + u * Math.cos(a) + v * Math.sin(a), ez + u * Math.sin(a) - v * Math.cos(a), 0.95, 0.95, 0.01, a);
-      }
-      for (const u of [-1.25, 0, 1.25]) ctx.shBox(sink, ex + u * Math.sin(a), ez - u * Math.cos(a), 5.0, 0.16, 0.01, -a);
-    }
-    // угловые флаги на гибкой стойке: отклоняются от косилки, не мешают ехать
+    // угловые флаги: сами не шевелятся, отклоняются только от косилки
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       const f = new THREE.Group(); f.position.set(sx * pw, 0, sz * pd);
-      const q = new Kit(); q.cyl(0.022, 0.026, 1.5, C.cream, { y: 0.75 }, 7); emit(f, q, matProp, matOutline);
-      const keep = cloth; cloth = [];
-      addCloth(new THREE.PlaneGeometry(0.44, 0.32, 6, 4).rotateZ(0), C.red, sx + sz, 0.7, 0.44, 0.32, mat4(0.23, 1.32, 0));
-      f.add(new THREE.Mesh(cloth[0], matCloth)); cloth = keep;
+      const q = new Kit(); q.cyl(0.022, 0.026, 1.5, C.cream, { y: 0.75 }, 7).box(0.44, 0.32, 0.02, C.red, { x: 0.23, y: 1.32 });
+      emit(f, q, matProp, matOutline);
       f.rotation.y = Math.PI / 4; g.add(f); flags.push(f);
       ctx.shBox(sink, f.position.x, f.position.z, 0.05, 0.05, 1.5);
-      ctx.shBox(sink, f.position.x + 0.2, f.position.z - 0.2, 0.44, 0.03, 1.48, Math.PI / 4, 1.16);
     }
-    // орнамент на пустых щитах: полукруг-солнце и полосы, без надписей
-    const inks = [C.red, C.cream, C.red, C.yellow];
-    P._boards.forEach((b, i) => {
-      if (b.w < 1) return;
-      const n = 3, c = inks[i % 4];
-      for (let j = 0; j < n; j++) {
-        const x = b.x + (j - 1) * 1.75;
-        if (i % 2) k.add(new THREE.CircleGeometry(0.62, 28, 0, Math.PI), c, { x, y: 0.1, z: b.z + 0.082, fine: true });
-        else for (const o of [-0.5, 0, 0.5]) k.add(new THREE.PlaneGeometry(0.24, 0.74), c, { x: x + o, y: 0.45, z: b.z + 0.082, rz: -0.5, fine: true });
-      }
-    });
-    // за щитами: скамейки запасных, мячи, конусы — всё, что осталось после матча
-    for (const sz of [-1, 1]) for (const x of [-34, -13, 13, 34]) {
-      const z = sz * 39.7;
-      k.at(x, 0, z).box(4.6, 0.09, 0.42, C.wood, { y: 0.45 }).box(0.1, 0.45, 0.4, C.steel, { x: -1.9, y: 0.22 }).box(0.1, 0.45, 0.4, C.steel, { x: 1.9, y: 0.22 });
-      k.box(0.5, 0.05, 0.3, C.white, { x: -1.1, y: 0.52 }).box(0.42, 0.26, 0.3, C.red, { x: 2.7, y: 0.13 });
-      for (let i = 0; i < 4; i++) k.cyl(0.045, 0.045, 0.22, C.cream, { x: 0.9 + i * 0.15, y: 0.6 }, 7);
-      ctx.shBox(sink, x, z, 4.6, 0.42, 0.5);
-      for (const [dx, dz] of [[-3.4, 0.2], [-3.75, -0.12], [-3.2, -0.25]]) { k.at(x + dx, 0, z + dz).ball(0.15, C.white, { y: 0.15 }, 12).ball(0.05, C.ink, { x: 0.09, y: 0.24, z: 0.02, fine: true }, 6).ball(0.045, C.ink, { x: -0.05, y: 0.25, z: -0.05, fine: true }, 6).ball(0.045, C.ink, { x: -0.02, y: 0.2, z: 0.11, fine: true }, 6); ctx.shDisc(sink, x + dx, z + dz, 0.15, 0.15); }
-      k.at(0, 0, 0);
-    }
-    for (const sx of [-1, 1]) for (const z of [-22, -10, 10, 22]) {
-      for (let i = 0; i < 4; i++) { k.at(sx * 59.9 + (i % 2) * 0.3, 0, z + i * 0.5).add(new THREE.ConeGeometry(0.15, 0.36, 10), i % 2 ? C.yellow : C.red, { y: 0.18 }); ctx.shDisc(sink, sx * 59.9 + (i % 2) * 0.3, z + i * 0.5, 0.13, 0.12); }
-    }
-    k.at(0, 0, 0);
-    // на трибунах: забытые шарфы, газеты и пара подушек
-    for (const st of P.stands) {
-      const along = st.faces === '+z' || st.faces === '-z', len = along ? st.w : st.d;
-      const s = st.faces === '+z' || st.faces === '+x' ? -1 : 1, dep = along ? st.d : st.w;
-      for (let i = 0; i < Math.round(len / 2.6); i++) {
-        const r = Math.floor(rnd() * Math.min(st.rows, 7)), u = (rnd() - 0.5) * (len - 3), v = s * (-dep / 2 + r * 0.8 + 0.3), y = 1.0 + r * 0.4 + 0.165;
-        const x = along ? st.x + u : st.x + v, z = along ? st.z + v : st.z + u, t = i % 4;
-        k.at(x, y, z, rnd() * 0.8 + (along ? 0 : Math.PI / 2));
-        if (t === 0) k.box(0.95, 0.03, 0.17, C.cream, { fine: true }).box(0.2, 0.034, 0.175, C.teal, { x: 0.2, fine: true }).box(0.2, 0.034, 0.175, C.teal, { x: -0.22, fine: true });
-        else if (t === 1) k.box(0.4, 0.02, 0.3, C.white, { fine: true });
-        else if (t === 2) k.box(0.38, 0.08, 0.36, C.teal, {});
-        else k.cyl(0.05, 0.04, 0.13, C.white, { y: 0.05 }, 8);
-      }
-    }
-    k.at(0, 0, 0);
   }
 
   // ---------- сборка ----------
-  function begin() { leafPos = []; leafSway = []; cloth = []; cat = null; flags.length = 0; seed = 4211; }
+  function begin() { flags.length = 0; seed = 4211; }
   function build(g, P, sink) {
     const k = new Kit(), gh = new Kit(), gsh = [];
     if (P.kind === 'suburb') {
@@ -638,19 +331,10 @@ export function createScenery(ctx) {
     } else if (P.kind === 'stadium') { P._boards = ctx.stadiumBoardPanels(P); buildArena(g, P, k, sink); }
     emit(g, gh, matGhost, matGhostInk); emit(g, k, matProp, matOutline);
     shadowMesh(g, gsh, matGhostShadow, 5);
-    if (leafPos.length) {
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(leafPos, 3));
-      geo.setAttribute('aSway', new THREE.Float32BufferAttribute(leafSway, 3));
-      const m = new THREE.Mesh(geo, matLeafShadow); m.renderOrder = 4; m.frustumCulled = false; g.add(m);
-    }
-    if (cloth.length) { const cg = mergeGeometries(cloth.map(c => c.index ? c.toNonIndexed() : c), false); g.add(new THREE.Mesh(cg, matCloth)); }
   }
 
   function update(dt, target, mower, crowns, still) {
-    if (!still) uTime.value += dt;
-    const t = uTime.value;
-    if (cat) cat.rotation.z = 0.22 * Math.sin(t * 0.7) * Math.max(0, Math.sin(t * 0.23));
+    void dt; void target; void crowns; void still;
     for (const f of flags) {                                           // гибкая стойка
       const dx = f.position.x - mower.x, dz = f.position.z - mower.z, d = Math.hypot(dx, dz);
       const b = d < 1.5 ? 1.25 * (1 - THREE.MathUtils.smoothstep(d, 0.45, 1.5)) : 0, n = d || 1;
@@ -658,6 +342,6 @@ export function createScenery(ctx) {
       f.quaternion.setFromAxisAngle(ax, b).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4));
     }
   }
-  return { begin, build, update, crownShadow, fadeUniforms, fadeGLSL, uTime };
+  return { begin, build, update, crownShadow, fadeUniforms, fadeGLSL };
 }
 // ==== /F22 DESIGN ====

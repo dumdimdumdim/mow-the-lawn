@@ -3354,7 +3354,7 @@ function buildSuburb(g, sink) {
   for (const b of (P.bushes || [])) propBush(g, sink, { x: b.x, z: b.z, s: b.r / 0.72 });
   // кусты по кругу островной клумбы
   for (const b of (P.beds || [])) {
-    if (isIslandBed(b)) for (const ib of islandBushes(b)) propBush(g, sink, ib);
+    if (isIslandBed(b)) for (const ib of islandBushes(b)) propBush(g, SCENERY_ON ? [] : sink, ib);   // остров без пятен теней
   }
   // сад за внутренним забором: грядки с бортиком, кусты и деревце
   const garden = innerGarden();
@@ -3507,7 +3507,7 @@ function propMarkings(g, P) {
 }
 
 // ---------- трибуны ----------
-const STAND_COLORS = { concrete: 0xd9cfb2, seatA: 0xfcb715, seatB: 0xcf472a, wall: 0xf8efc6, roof: 0x7f8c74 };
+const STAND_COLORS = { concrete: 0xd9cfb2, seatA: SCENERY_ON ? 0xdf5a3a : 0xfcb715, seatB: SCENERY_ON ? 0xdf5a3a : 0xcf472a, wall: 0xf8efc6, roof: SCENERY_ON ? 0xe6d79c : 0x7f8c74 };
 const matStandBase = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex });
 
 function standBox(parts, w, h, d, x, y, z, color, rotX = 0) {
@@ -3660,7 +3660,7 @@ function propStadiumGoal(g, sink, gl, spec) {
 function stadiumBoardPanels(P) {
   const B = P.boards, pitch = P.pitch, lawn = P.lawns[0];
   const off = B.offset_from_line, pw = B.panel_w;
-  const colors = B.colors.map(c => new THREE.Color(c).getHex());
+  const colors = SCENERY_ON ? [0xfdf1b4] : B.colors.map(c => new THREE.Color(c).getHex());   // щиты одного тона
   const panels = [];
   // боковые: 4 м от боковой линии — это ещё на траве? нет: трава +3 м, значит 4 м уже на дорожке
   const zSide = pitch.d / 2 + off;                       // 34 + 4 = 38 — на бетоне (37..41)

@@ -3,6 +3,6 @@
 window.YARD_CATALOG = [
   { id: 2, key: 'small', name: 'Small house', area: '67 m²' },
   { id: 1, key: 'medium', name: 'Medium house', area: '116 m²' },
-  { id: 0, key: 'big', name: 'Big house', area: '270 m²' },
+  { id: 0, key: 'big', name: 'Big house', area: '255 m²' },
   { id: 3, key: 'stadium', name: 'Stadium', area: '8510 m²' },
 ];
