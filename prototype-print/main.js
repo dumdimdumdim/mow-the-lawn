@@ -8,7 +8,7 @@ import { createCuttings } from './cuttings.js';
 import { createHUD } from './ui/hud.js';
 import { createMenuUI } from './ui/menu.js';
 import { createScenery } from './scenery.js';   // F22 DESIGN
-import { createPrint, PRINT_TINT, INK, printSurfaceGLSL, printShVert, printShFrag, looseOutline, inkHull, ragAttr, makeBrushTexture } from './print.js';   // F22 DESIGN
+import { createPrint, PRINT_TINT, INK, printSurfaceGLSL, printShVert, printShFrag, looseOutline, inkHull, ragAttr, unitAttr, tagUnit, makeBrushTexture } from './print.js';   // F22 DESIGN
 import { createMowStore, layoutKey } from './mow-store.js';
 
 // отладочные клавиши (1/2/3 — переключение участков) только с ?debug в адресе
@@ -2023,8 +2023,8 @@ function syncVisuals(dt) {
     camera.position.set(sx + Math.cos(h) * 6, 0.75 + camSide.up, sz - Math.sin(h) * 6);
     camera.lookAt(sx, MOTION_LAB ? 0.83 : 0.7, sz);
   }
+  updateUnits(dt);       // забор и уличные деревья у косилки исчезают целиком
   updateCrownFade(dt);   // кроны не должны прятать манекен
-  if (SCENERY_ON) print.seeU.value.set(state.x, state.z);   // забор рядом просвечивает
   updateStandFade(dt);   // и трибуны со стороны камеры — тоже
   if (SCENERY_ON) scenery.update(dt, camTarget, state, fadeCrowns, motionPreference.matches);   // F22 DESIGN
 }
@@ -2118,7 +2118,7 @@ const shBlend = {
   depthTest: true, depthWrite: false,
 };
 // F22 DESIGN: тень читает маску среза — скошенное видно и в тени
-const shadowUniforms = SCENERY_ON ? { uSurfaceNoise: groundUniforms.uSurfaceNoise, uMask: groundUniforms.uMask, uMaskRect: groundUniforms.uMaskRect, uLawn: groundUniforms.uLawn, uLawnCount: groundUniforms.uLawnCount } : {};
+const shadowUniforms = SCENERY_ON ? { uSurfaceNoise: groundUniforms.uSurfaceNoise, uMask: groundUniforms.uMask, uMaskRect: groundUniforms.uMaskRect, uLawn: groundUniforms.uLawn, uLawnCount: groundUniforms.uLawnCount, uVis: { value: new THREE.Vector4(1, 1, 1, 1) } } : {};
 const shFrag = SCENERY_ON ? printShFrag : /* glsl */`
   uniform vec3 uTint; uniform float uAlpha;
   void main() { gl_FragColor = vec4(uTint * uAlpha, uAlpha); }`;
@@ -2134,6 +2134,7 @@ const matPropShadowBase = new THREE.ShaderMaterial({
   stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.ReplaceStencilOp,
 });
 const print = createPrint({ SUN, noise: groundUniforms.uSurfaceNoise });
+if (SCENERY_ON) shadowUniforms.uVis.value = print.visU.value;
 const scenery = createScenery({
   print, INK, printShFrag, ragAttr, shadowUniforms,
   scene, SUN, shOff, gradTex, matOutline, shBlend, groundUniforms, surfaceGLSL, picketGeo,
@@ -2651,6 +2652,46 @@ function fadeProbes() {
 }
 const FADE_RANGE = 1.6;   // радиус детекции кроны и трибуны ×1.6
 
+// ---------- забор и уличные деревья не мешают косить ----------
+// Полупрозрачные слои поверх теней складывались в мусор, поэтому предмет исчезает целиком,
+// вместе с тенью. Возвращается, только когда косилка давно ушла: иначе мигал бы каждый проход.
+const UNIT_FAR = 5, UNIT_HOLD = 8;
+const units = [0, 1, 2, 3].map(() => ({ gone: false, away: 0 }));
+let unitsYard = null;
+function fenceLines() {
+  if (plot.kind === 'stadium') {
+    const near = stadiumBoardPanels(plot);
+    return { front: Math.max(...near.map(b => b.z)), right: Math.max(...near.map(b => b.x)) };
+  }
+  return { front: plot.front_fence ? plot.front_fence.z : 1e4, right: plot.w / 2 };
+}
+function updateUnits(dt) {
+  if (!SCENERY_ON) return;
+  const vis = print.visU.value, fresh = unitsYard !== yardGroup;
+  if (fresh) {                                      // новый участок: сразу в нужном виде, без перехода
+    unitsYard = yardGroup;
+    const L = fenceLines(); print.lineU.value.set(L.front, L.right);
+    for (const u of units) { u.gone = false; u.away = 0; }
+  }
+  const line = print.lineU.value, probes = fadeProbes();
+  const zMax = Math.max(probes[0].z, probes[1].z), xMax = Math.max(probes[0].x, probes[1].x);
+  units.forEach((u, i) => {
+    let near, far;
+    if (i < 2) {
+      const d = i ? line.y - xMax : line.x - zMax;
+      near = d < 1.8; far = d > UNIT_FAR;
+    } else {
+      const c = fadeCrowns.find(q => q.tree.unit === i + 1);
+      if (!c) { vis.setComponent(i, 1); return; }
+      near = c.tree.covers;
+      far = !near && Math.hypot(c.tree.x - state.x, c.tree.z - state.z) > UNIT_FAR;
+    }
+    if (near) { u.gone = true; u.away = 0; } else if (far) { u.away += dt; if (u.away > UNIT_HOLD) u.gone = false; } else u.away = 0;
+    const want = u.gone ? 0 : 1, v = vis.getComponent(i);
+    vis.setComponent(i, fresh ? want : want < v ? Math.max(want, v - dt / 0.4) : Math.min(want, v + dt / 1.2));
+  });
+}
+
 function updateCrownFade(dt) {
   if (!fadeCrowns.length) return;
   camera.updateMatrixWorld();          // и matrixWorldInverse для project()
@@ -2688,9 +2729,11 @@ function updateCrownFade(dt) {
     }
   }
   for (const c of fadeCrowns) {
-    const want = c.tree.fade ? CROWN_ALPHA : 1;
+    const unit = c.tree.unit;
+    const want = unit ? print.visU.value.getComponent(unit - 1) : c.tree.fade ? CROWN_ALPHA : 1;
+    if (unit) c.mesh.visible = want > 0.01;
     if (c.op !== want) {
-      c.op = want < c.op ? Math.max(want, c.op - step) : Math.min(want, c.op + step);
+      c.op = unit ? want : want < c.op ? Math.max(want, c.op - step) : Math.min(want, c.op + step);
       for (const mat of (c.emat ? [c.mat, c.emat] : [c.mat])) {
         mat.opacity = c.op;
         mat.depthWrite = c.op >= 0.999;               // без записи глубины, только пока прозрачна
@@ -2698,6 +2741,7 @@ function updateCrownFade(dt) {
       }
     }
   }
+  for (const c of fadeCrowns) if (c.tree.unit) c.tree.covers = c.tree.fade;
   for (const c of fadeCrowns) c.tree.fade = false;    // к следующему кадру
 }
 
@@ -2765,7 +2809,8 @@ function updateStandFade(dt) {
 }
 
 // дерево пригорода: крона радиуса canopy, ствол радиуса trunk (по данным участка)
-function propTreeV2(g, sink, { x, z, canopy = 2.6, trunk = 0.25 }) {
+function propTreeV2(g, sink, { x, z, canopy = 2.6, trunk = 0.25 }, unit = 0) {
+  const from = sink.length;
   const grp = new THREE.Group();
   grp.position.set(x, 0, z);
   grp.rotation.y = x * 1.7 + z * 0.9;
@@ -2776,7 +2821,8 @@ function propTreeV2(g, sink, { x, z, canopy = 2.6, trunk = 0.25 }) {
   grp.add(outlined(stem));
   const cr = canopy * 0.85;
   const k = canopy / 2.6;
-  const tree = { fade: false, parallax: true, x, z, cos: Math.cos(grp.rotation.y), sin: Math.sin(grp.rotation.y) };
+  if (SCENERY_ON && unit) stem.userData.unit = unit;
+  const tree = { fade: false, parallax: true, unit: SCENERY_ON ? unit : 0, x, z, cos: Math.cos(grp.rotation.y), sin: Math.sin(grp.rotation.y) };
   for (const [dx, dy, dz, rr] of [[0, th + cr * 0.55, 0, 1], [-0.6, th + cr * 0.2, 0.2, 0.7], [0.55, th + cr * 0.3, -0.18, 0.72]]) {
     const crown = crownMesh(cr * rr, dx * 4);
     crown.position.set(dx * k, dy, dz * k);
@@ -2787,6 +2833,7 @@ function propTreeV2(g, sink, { x, z, canopy = 2.6, trunk = 0.25 }) {
   }
   g.add(grp);
   shBox(sink, x, z, tr * 2, tr * 2, th);             // ствол
+  if (SCENERY_ON && unit) tagUnit(sink, from, unit);
   return grp;
 }
 
@@ -3358,7 +3405,7 @@ function buildSuburb(g, sink) {
   }
 
   // деревья и кусты
-  for (const t of (P.trees || [])) propTreeV2(g, sink, t);
+  (P.trees || []).forEach((t, i) => propTreeV2(g, sink, t, i < 2 ? 3 + i : 0));
   for (const b of (P.bushes || [])) propBush(g, sink, { x: b.x, z: b.z, s: b.r / 0.72 });
   // кусты по кругу островной клумбы
   for (const b of (P.beds || [])) {
@@ -3698,12 +3745,14 @@ function stadiumBoardPanels(P) {
 function propBoards(g, sink, P) {
   for (const b of stadiumBoardPanels(P)) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(b.w, P.boards.h, b.d),
-      SCENERY_ON ? (b.d > b.w ? b.x > 0 : b.z > 0) ? print.M.board : print.M.boardFar : new THREE.MeshBasicMaterial({ color: b.color }));
+      SCENERY_ON ? (b.d > b.w ? (b.x > 0 ? print.M.boardR : print.M.boardFar) : b.z > 0 ? print.M.board : print.M.boardFar) : new THREE.MeshBasicMaterial({ color: b.color }));
     m.position.set(b.x, P.boards.h / 2, b.z);
     shadowSkip.push(m);
     if (SCENERY_ON) m.renderOrder = 6.5;   // у косилки щит просвечивает
     g.add(SCENERY_ON ? m : outlined(m));
+    const from = sink.length;
     shBox(sink, b.x, b.z, Math.max(b.w, 0.2), Math.max(b.d, 0.2), P.boards.h);
+    if (SCENERY_ON && (b.d > b.w ? b.x > 0 : b.z > 0)) tagUnit(sink, from, b.d > b.w ? 2 : 1);
   }
 }
 
@@ -4332,8 +4381,9 @@ function buildYard() {
   // F23: боковые заборы видны вдоль — гребёнка превращалась в рябь. Там тень сплошная.
   const sideways = ry => Math.abs(Math.cos(ry)) < 0.5;
   if (SCENERY_ON && fenceRuns) for (const r of fenceRuns) if (Math.abs(r.x1 - r.x0) < 0.05) {
-    const t = 0.72;
+    const t = 0.72, from = shVerts.length;
     pushQuad([r.x0, r.z0], [r.x1, r.z1], [r.x1 + shOff.x * t, r.z1 + shOff.y * t], [r.x0 + shOff.x * t, r.z0 + shOff.y * t]);
+    if (Math.abs(r.x0 - fenceLines().right) < 0.1) tagUnit(shVerts, from, 2);
   }
   if (fenceRuns && !SCENERY_ON) {
     for (const r of fenceRuns) for (const [t0, t1] of bands) {
@@ -4357,7 +4407,7 @@ function buildYard() {
     const ux = Math.cos(ry), uz = -Math.sin(ry); // направление ширины штакетины в мире
     const prof = [[-PK.w, 0], [PK.w, 0], [PK.w, PK.h0], [0, PK.h], [-PK.w, PK.h0]];
     const pts = prof.map(([u, y]) => [px + ux * u + shOff.x * y * (SCENERY_ON ? 0.8 : 1), pz + uz * u + shOff.y * y * (SCENERY_ON ? 0.8 : 1)]);
-    if (SCENERY_ON) inkHull(shVerts, pts);   // F22 DESIGN
+    if (SCENERY_ON) { const from = shVerts.length; inkHull(shVerts, pts); if (Math.abs(pz - fenceLines().front) < 0.1) tagUnit(shVerts, from, 1); }   // F22 DESIGN
     else for (let i = 1; i < 4; i++) shVerts.push(pts[0], pts[i], pts[i + 1]);
   }
   // окружение участка (дом/дорога/сад) — тени предметов идут отдельным шейпом
@@ -4370,7 +4420,7 @@ function buildYard() {
     const combGeo = new THREE.BufferGeometry();
     combGeo.setAttribute('position',
       new THREE.Float32BufferAttribute(shVerts.flatMap(([x, z]) => [x, 0.05, z]), 3));
-    combGeo.setAttribute('aRag', ragAttr(shVerts));
+    combGeo.setAttribute('aRag', ragAttr(shVerts)); combGeo.setAttribute('aUnit', unitAttr(shVerts));
     fenceShadow = new THREE.Mesh(combGeo, matFenceShadow);
     // после всех opaque-мешей (земля/тротуар/забор/косилка/фигура — renderOrder 0):
     // буфер глубины уже содержит их силуэты, тень не перекрывает ни один из них
@@ -4385,7 +4435,7 @@ function buildYard() {
     const dgeo = new THREE.BufferGeometry();
     dgeo.setAttribute('position',
       new THREE.Float32BufferAttribute(decorVerts.flatMap(([x, z]) => [x, 0.045, z]), 3));
-    dgeo.setAttribute('aRag', ragAttr(decorVerts));
+    dgeo.setAttribute('aRag', ragAttr(decorVerts)); dgeo.setAttribute('aUnit', unitAttr(decorVerts));
     propShadow = new THREE.Mesh(dgeo, matPropShadow);
     propShadow.renderOrder = 4;      // до гребёнки: она читается поверх
     propShadow.frustumCulled = false;

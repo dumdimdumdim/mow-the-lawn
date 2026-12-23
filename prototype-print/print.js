@@ -68,14 +68,15 @@ export const printSurfaceGLSL = brushGLSL + /* glsl */`
     return c * mix(vec3(1.0), vec3(${PRINT_TINT.join(',')}), shadow);
   }`;
 export const printShVert = /* glsl */`
-  attribute float aRag; varying float vRag; varying vec2 vP;
-  void main() { vRag = aRag; vP = (modelMatrix * vec4(position, 1.0)).xz; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }`;
+  attribute float aRag; attribute float aUnit; uniform vec4 uVis; varying float vVis; varying float vRag; varying vec2 vP;
+  void main() { vVis = aUnit < 0.5 ? 1.0 : uVis[int(aUnit - 0.5)]; vRag = aRag; vP = (modelMatrix * vec4(position, 1.0)).xz; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }`;
 // На газоне краска тени разная для скошенной и нескошенной травы: в простом
 // умножении разница почти пропадала, а это главный сигнал игры.
 export const printShFrag = /* glsl */`
-  uniform vec3 uTint; uniform float uAlpha; varying float vRag; varying vec2 vP; ${brushGLSL}
+  uniform vec3 uTint; uniform float uAlpha; varying float vVis; varying float vRag; varying vec2 vP; ${brushGLSL}
   uniform sampler2D uMask; uniform vec4 uMaskRect; uniform vec4 uLawn[4]; uniform int uLawnCount;
   void main() {
+    if (vVis < 0.02) discard;
     if (vRag > 0.0 && vRag + 0.8 * brush(vP).r > 0.88) discard;
     vec3 t = uTint;
     float on = 0.0;
@@ -84,6 +85,7 @@ export const printShFrag = /* glsl */`
       float m = texture2D(uMask, vec2((vP.x - uMaskRect.x) / uMaskRect.z, (uMaskRect.y - vP.y) / uMaskRect.w)).r;
       t = mix(vec3(0.25, 0.58, 0.80), vec3(0.50, 0.765, 0.84), smoothstep(0.40, 0.60, m));
     }
+    t = mix(vec3(1.0), t, vVis);
     gl_FragColor = vec4(t * uAlpha, uAlpha); }`;
 
 // выпуклый силуэт тени → сердцевина + рваная кайма (aRag = 1 на краю)
@@ -99,6 +101,9 @@ export function inkHull(sink, hull) {
     if (i > 0 && i < n - 1) sink.push(inn[0], inn[i], inn[i + 1]);
   }
 }
+// тень предмета, который умеет исчезать: четвёртое число вершины — его номер
+export const unitAttr = v => new THREE.Float32BufferAttribute(v.map(p => p[3] || 0), 1);
+export function tagUnit(sink, from, unit) { for (let i = from; i < sink.length; i++) sink[i] = [sink[i][0], sink[i][1], sink[i][2] || 0, unit]; }
 export const ragAttr = v => new THREE.Float32BufferAttribute(v.map(p => p[2] || 0), 1);
 
 // контур: линия гуляет по толщине и чуть сдвинута относительно заливки. Рисунок
@@ -113,24 +118,26 @@ const lineVert = (w, k) => /* glsl */`
 export const looseOutline = { vertexShader: lineVert(0.013, 0.006) };
 
 export function createPrint({ SUN, noise }) {
-  const seeU = { value: new THREE.Vector2(1e4, 1e4) };   // где косилка: забор рядом с ней просвечивает
+  // Что загораживает газон, исчезает целиком вместе с тенью: 1 передний забор, 2 правый, 3 и 4 уличные деревья.
+  // visU — видимость каждого (0..1), lineU — где стоят линии заборов (z переднего, x правого).
+  const visU = { value: new THREE.Vector4(1, 1, 1, 1) }, lineU = { value: new THREE.Vector2(1e4, 1e4) };
   // краска: свет/тень двумя плашками. mode: 0 плоско, 1 черепица, 2 листва
-  function ink(light, shade, { mode = 0, vc = false, th = 0.42, inst = false, local = false, soft = 0, see = false } = {}) {
+  function ink(light, shade, { mode = 0, vc = false, th = 0.42, inst = false, local = false, soft = 0, see = 0 } = {}) {
     const c = new THREE.Color(light).convertLinearToSRGB(), s = new THREE.Color(shade).convertLinearToSRGB();
     return new THREE.ShaderMaterial({
-      transparent: see,
-      uniforms: { uSee: seeU, uSurfaceNoise: noise, uSun: { value: SUN }, uC: { value: new THREE.Vector3(c.r, c.g, c.b) }, uS: { value: new THREE.Vector3(s.r, s.g, s.b) }, uOp: { value: 1 } },
+      transparent: !!see,
+      uniforms: { uVis: visU, uLine: lineU, uSurfaceNoise: noise, uSun: { value: SUN }, uC: { value: new THREE.Vector3(c.r, c.g, c.b) }, uS: { value: new THREE.Vector3(s.r, s.g, s.b) }, uOp: { value: 1 } },
       vertexShader: /* glsl */`
         ${vc ? 'attribute vec3 color; attribute float aLeaf; varying vec3 vC; varying float vL;' : ''}
-        varying vec3 vN; varying vec3 vW; ${inst ? 'varying float vSide;' : ''} varying vec2 vP; ${see ? 'varying vec2 vB; varying vec2 vF;' : ''}
+        varying vec3 vN; varying vec3 vW; ${inst ? 'varying float vSide;' : ''} varying vec2 vP; ${see ? 'varying float vVis; uniform vec4 uVis; uniform vec2 uLine;' : ''}
         void main() { mat4 mm = modelMatrix ${inst ? '* instanceMatrix' : ''};
           ${vc ? 'vC = pow(color, vec3(1.0 / 2.2)); vL = aLeaf;' : ''}
           ${inst ? 'vSide = abs(normal.x) > 0.95 ? 1.0 : 0.0;' : ''}
-          vN = normalize(mat3(mm) * normal); vec4 wp = mm * vec4(position, 1.0); vW = wp.xyz; ${see ? (inst ? 'vB = mm[3].xz; vF = normalize(vec2(-mm[0].z, mm[0].x)); vF *= sign(vF.x + vF.y);' : 'vB = wp.xz; vF = vec2(0.0);') : ''}
+          vN = normalize(mat3(mm) * normal); vec4 wp = mm * vec4(position, 1.0); vW = wp.xyz; ${inst && see ? 'vVis = abs(mm[0].x) > 0.5 ? (abs(mm[3].z - uLine.x) < 0.1 ? uVis.x : 1.0) : (abs(mm[3].x - uLine.y) < 0.1 ? uVis.y : 1.0);' : see ? `vVis = uVis[${see - 1}];` : ''}
           vP = ${local ? 'position.xz + position.y * vec2(0.62, -0.41)' : 'wp.xz + wp.y * vec2(0.62, -0.41)'};
           gl_Position = projectionMatrix * viewMatrix * wp; }`,
       fragmentShader: /* glsl */`
-        varying vec3 vN; varying vec3 vW; varying vec2 vP; uniform vec3 uSun; uniform vec3 uC; uniform vec3 uS; uniform float uOp; ${see ? 'varying vec2 vB; varying vec2 vF; uniform vec2 uSee;' : ''}
+        varying vec3 vN; varying vec3 vW; varying vec2 vP; uniform vec3 uSun; uniform vec3 uC; uniform vec3 uS; uniform float uOp; ${see ? 'varying float vVis;' : ''}
         ${inst ? 'varying float vSide;' : ''} ${vc ? 'varying vec3 vC; varying float vL;' : ''}
         ${brushGLSL}
         void main() {
@@ -153,12 +160,7 @@ export function createPrint({ SUN, noise }) {
             float aa = fwidth(g.y) * 0.6;
             c = mix(c, c * vec3(0.80, 0.68, 0.72), (1.0 - smoothstep(hw - aa, hw + aa, abs(f.y))) * step(0.004, hw));` : ''}
           float op = uOp;
-          ${see ? `
-            // забор между камерой и косилкой просвечивает: виден весь газон до кромки
-            vec2 q = vB - uSee; 
-            // vF — нормаль забора к камере: просвечивает только забор ПЕРЕД косилкой, не позади
-            float front = dot(vF, vF) < 0.5 ? 1.0 : smoothstep(0.0, 0.12, dot(q, vF));
-            op *= mix(1.0, 0.16, front * (1.0 - smoothstep(2.0, 3.4, length(q))));` : ''}
+          ${see ? 'op *= vVis; if (op < 0.02) discard;' : ''}
           gl_FragColor = vec4(pow(max(grain(c, t), 0.0), vec3(2.2)), op);
           #include <colorspace_fragment>
         }`,
@@ -169,7 +171,7 @@ export function createPrint({ SUN, noise }) {
     wall: ink(P.paper, 0xd8d39a), roof: ink(P.red, P.redDark, { mode: 1 }), roofDark: ink(P.redDark, P.redDark),
     wood: ink(0xe3b566, 0xb98a45), woodDark: ink(0xb98a45, 0x7a4a12), white: ink(P.paper, 0x8fc0a2),
     door: ink(P.red, P.redDark), leaf: ink(P.mid, P.deep, { mode: 2 }), trunk: ink(0x80551f, 0x4d3213), soil: ink(0xa9874c, 0xa9874c), plinth: ink(0xc4a768, 0x93804f), entry: ink(0x2c7a72, 0x1f4f47),
-    glass: ink(0x1f4f47, 0x1f4f47), garage: ink(0xcf3f24, P.redDark), picket: ink(0xfff4bd, 0xa3ccaa, { inst: true, th: 0.30, see: true }), board: ink(P.paper, 0xe4dba0, { see: true }), boardFar: ink(P.paper, 0xe4dba0), post: ink(0xe3b566, 0xb98a45, { see: true }),
+    glass: ink(0x1f4f47, 0x1f4f47), garage: ink(0xcf3f24, P.redDark), picket: ink(0xfff4bd, 0xa3ccaa, { inst: true, th: 0.30, see: 1 }), board: ink(P.paper, 0xe4dba0, { see: 1 }), boardR: ink(P.paper, 0xe4dba0, { see: 2 }), trunk3: ink(0x80551f, 0x4d3213, { see: 3 }), trunk4: ink(0x80551f, 0x4d3213, { see: 4 }), boardFar: ink(P.paper, 0xe4dba0), post: ink(0xe3b566, 0xb98a45, { see: 1 }),
     prop: ink(P.paper, P.teal, { vc: true }),
   };
   // подмена материалов готового участка: код построек в main.js не меняется
@@ -191,7 +193,8 @@ export function createPrint({ SUN, noise }) {
         const bp = o.geometry.type === 'BoxGeometry' && o.material === ctx.matFence ? o.geometry.parameters : null;
         const post = bp && ((bp.width === 0.16 && bp.height === 1.12) || (bp.width === 0.24 && bp.height === 0.08));   // столбы калитки: на бумаге кремовые терялись
         if (post) o.renderOrder = 6.5;
-        o.material = small ? M.door : post ? M.post : map.get(o.material);
+        if (o.userData.unit) o.renderOrder = 6.5;
+        o.material = o.userData.unit ? M['trunk' + o.userData.unit] : small ? M.door : post ? M.post : map.get(o.material);
         // земля, дом, забор — форма к форме, без чёрной обводки
         if (!small) for (const ch of o.children) if (ch.material === ctx.matOutline) ch.visible = false;
       }
@@ -208,6 +211,6 @@ export function createPrint({ SUN, noise }) {
     const line = ctx.matOutline.clone(); line.vertexShader = lineVert(0.0165, 0.0075);
     root.traverse(o => { if (!o.isMesh) return; if (map.has(o.material)) o.material = map.get(o.material); else if (o.material === ctx.matOutline) o.material = line; });
   }
-  return { M, reink, reinkFigure, ink, seeU };
+  return { M, reink, reinkFigure, ink, visU, lineU };
 }
 // ==== /F22 DESIGN ====
